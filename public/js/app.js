@@ -28,6 +28,9 @@ window.logoFail = function (img) {
   span.className = "monogram"; span.textContent = img.dataset.initials;
   img.replaceWith(span);
 };
+const isExternal = g => /^https?:\/\//.test(g.url);
+const linkAttrs = g => `href="${esc(g.url)}"` + (isExternal(g) ? ` target="_blank" rel="noopener noreferrer"` : "");
+const BADGES = { hot: "🔥 Hot", new: "New", here: "▶ Plays here" };
 const grad = g => `linear-gradient(135deg, ${g.colors[0]}, ${g.colors[1]})`;
 
 /* ---------- State ---------- */
@@ -35,6 +38,7 @@ let favs = store.get("favs", []);
 let recent = store.get("recent", []);
 let category = "All";
 let sortMode = store.get("sort", "popular");
+if (!["popular", "az", "za", "here"].includes(sortMode)) sortMode = "popular";
 let view = store.get("view", "grid");
 
 const starFill = `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/></svg>`;
@@ -43,9 +47,9 @@ const playIcon = `<svg viewBox="0 0 24 24" fill="#000"><path d="M7 4.5v15a1 1 0 
 
 function cardHTML(g, i) {
   const on = favs.includes(g.name);
-  const badge = g.badge ? `<span class="tag-badge ${g.badge}">${g.badge === "hot" ? "🔥 Hot" : "New"}</span>` : "";
+  const badge = BADGES[g.badge] ? `<span class="tag-badge ${g.badge}">${BADGES[g.badge]}</span>` : "";
   return `
-    <a class="card" href="${esc(g.url)}" data-game="${esc(g.name)}" style="animation-delay:${Math.min(i, 12) * 35}ms">
+    <a class="card" ${linkAttrs(g)} data-game="${esc(g.name)}" style="animation-delay:${Math.min(i, 12) * 35}ms">
       <div class="thumb" style="background:${grad(g)}">
         ${badge}
         <div class="game-logo">${logoHTML(g)}</div>
@@ -62,7 +66,7 @@ function sorted(list) {
   const l = [...list];
   if (sortMode === "az") l.sort((a, b) => a.name.localeCompare(b.name));
   else if (sortMode === "za") l.sort((a, b) => b.name.localeCompare(a.name));
-  else if (sortMode === "new") l.sort((a, b) => (b.badge === "new") - (a.badge === "new") || b.rank - a.rank);
+  else if (sortMode === "here") l.sort((a, b) => (b.badge === "here") - (a.badge === "here") || a.rank - b.rank);
   else l.sort((a, b) => a.rank - b.rank);
   return l;
 }
@@ -163,7 +167,7 @@ function updateSuggest() {
   sel = 0;
   sug.innerHTML = matches.length
     ? matches.map((g, i) => `
-        <a href="${esc(g.url)}" data-game="${esc(g.name)}" class="${i === 0 ? "sel" : ""}">
+        <a ${linkAttrs(g)} data-game="${esc(g.name)}" class="${i === 0 ? "sel" : ""}">
           <span class="mini" style="background:${grad(g)}">${logoHTML(g)}</span>
           <span>${esc(g.name)}</span><small>${esc(g.cat)}</small>
         </a>`).join("")
@@ -204,10 +208,10 @@ const arrowR = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 $("featured").innerHTML = feat.map((g, i) => `
   <div class="slide ${i === 0 ? "active" : ""}" style="background:linear-gradient(120deg, ${g.colors[0]}, ${g.colors[1]})">
     <div class="text">
-      <span class="badge">🔥 Featured</span>
+      <span class="badge">${g.badge === "here" ? "▶ Plays on nyxar" : "🔥 Featured"}</span>
       <h2>${esc(g.name)}</h2>
       <p>${esc(g.featured)}</p>
-      <a class="play-btn" href="${esc(g.url)}" data-game="${esc(g.name)}">${playIcon} Play now</a>
+      <a class="play-btn" ${linkAttrs(g)} data-game="${esc(g.name)}">${playIcon} Play now</a>
     </div>
     <div class="big-logo">${logoHTML(g)}</div>
   </div>`).join("") + `
