@@ -40,6 +40,9 @@ export const games = [
   { name: "Pong",              tag: "1 or 2 Players",   cat: "Arcade",      logo: "",                                                      colors: ["#404040", "#000000"], url: "/games/pong/",        badge: "here", keys: true },
   { name: "A Dark Room",       tag: "Text Adventure",   cat: "Adventure",   logo: "/games/a-dark-room/img/adr.png",                       colors: ["#404040", "#0a0a0a"], url: "/games/a-dark-room/", badge: "here" },
   { name: "Racer",             tag: "Retro Racing",     cat: "Racing",      logo: "",                                                      colors: ["#ef4444", "#7c3aed"], url: "/games/racer/",       badge: "here", keys: true },
+  { name: "Tower Blocks",      tag: "Stack the Tower",  cat: "Arcade",      logo: "", colors: ["#f59e0b", "#ef4444"], url: "/games/tower/",  badge: "here" },
+  { name: "Dino Run",          tag: "Endless Runner",   cat: "Arcade",      logo: "", colors: ["#a3a3a3", "#525252"], url: "/games/dino/",   badge: "here", keys: true },
+  { name: "Snake",             tag: "Classic Snake",    cat: "Arcade",      logo: "", colors: ["#22c55e", "#0ea5e9"], url: "/games/snake/",  badge: "here", keys: true },
 
   // ---------- Apps ----------
   { name: "nyxar PC",          tag: "Linux · KolibriOS · FreeDOS", cat: "Apps", logo: "/icons/icon-192.png", colors: ["#0ea5e9", "#1e1b4b"], url: "/pc/", badge: "new" },

@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#06050b">
+<title>Profile · nyxar.cloud</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/icon-180.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+  :root { --bg: #06050b; --panel: rgba(255,255,255,.04); --panel-hover: rgba(255,255,255,.08); --border: rgba(255,255,255,.09);
+          --text: #eeedf7; --muted: #8c89a8; --accent: #8b5cf6; --accent2: #22d3ee; --ease: cubic-bezier(.2,.8,.2,1); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh;
+         -webkit-font-smoothing: antialiased;
+         background-image: radial-gradient(circle at 20% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 45%),
+                           radial-gradient(circle at 90% 100%, color-mix(in srgb, var(--accent2) 12%, transparent), transparent 45%); }
+  button { font-family: inherit; }
+  .bar { display: flex; align-items: center; gap: 12px; padding: 12px 18px; padding-top: max(12px, env(safe-area-inset-top));
+         border-bottom: 1px solid var(--border); background: rgba(6,5,11,.7); backdrop-filter: blur(16px); position: sticky; top: 0; z-index: 5; }
+  .icon-btn { height: 38px; min-width: 38px; padding: 0 12px; border-radius: 11px; border: 1px solid var(--border); background: var(--panel); color: var(--text);
+              display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; text-decoration: none; font-weight: 600; font-size: .88rem; transition: .2s; }
+  .icon-btn:hover { background: var(--panel-hover); }
+  .icon-btn svg { width: 18px; height: 18px; }
+  .bar .t { flex: 1; font-weight: 800; font-size: 1.1rem; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 18px 80px; }
+  h1 { font-size: 2.4rem; letter-spacing: -1.5px; }
+  .lead { color: var(--muted); margin: 6px 0 26px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 22px; padding: 22px; margin-bottom: 18px; }
+  .who { display: flex; align-items: center; gap: 18px; }
+  .av { width: 76px; height: 76px; border-radius: 24px; display: grid; place-items: center; font-weight: 900; font-size: 1.6rem; color: #fff;
+        background: linear-gradient(135deg, var(--accent), var(--accent2)); box-shadow: 0 12px 40px color-mix(in srgb, var(--accent) 40%, transparent); flex-shrink: 0; }
+  .who h1 { font-size: 2rem; letter-spacing: -1px; word-break: break-all; }
+  .who p { color: var(--muted); margin-top: 4px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 10px; margin-bottom: 18px; }
+  .tile { background: var(--panel); border: 1px solid var(--border); border-radius: 18px; padding: 16px; }
+  .tile b { display: block; font-size: 1.5rem; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+  .tile span { color: var(--muted); font-size: .8rem; }
+  h2 { font-size: 1.1rem; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  h2 small { color: var(--muted); font-weight: 500; font-size: .82rem; }
+  .list .item { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,.05); text-decoration: none; color: inherit; }
+  .list .item:last-child { border-bottom: 0; }
+  .list .item b { font-variant-numeric: tabular-nums; }
+  .list .item em { font-style: normal; color: var(--muted); font-size: .8rem; }
+  .bar2 { grid-column: 1 / -1; height: 6px; border-radius: 6px; background: rgba(255,255,255,.06); overflow: hidden; }
+  .bar2 i { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+  .badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .badge { border: 1px solid var(--border); border-radius: 16px; padding: 14px; background: rgba(255,255,255,.02); position: relative; }
+  .badge .ic { font-size: 1.7rem; line-height: 1; }
+  .badge b { display: block; margin-top: 8px; font-size: .92rem; }
+  .badge span { display: block; color: var(--muted); font-size: .76rem; margin-top: 3px; line-height: 1.35; }
+  .badge.on { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .badge.off .ic { filter: grayscale(1); opacity: .35; }
+  .badge.off b { color: var(--muted); }
+  .badge .bar2 { margin-top: 10px; }
+  .empty { padding: 26px 10px; text-align: center; color: var(--muted); line-height: 1.6; }
+  .search { display: flex; gap: 8px; margin-bottom: 18px; }
+  .search input { flex: 1; min-width: 0; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font: inherit; outline: none; }
+  .search input:focus { border-color: var(--accent); }
+  .note { color: var(--muted); font-size: .8rem; margin-top: 8px; text-align: center; }
+  @media (max-width: 600px) { .tile { padding: 12px; } .tile b { font-size: 1.2rem; } .who h1 { font-size: 1.6rem; } .av { width: 60px; height: 60px; border-radius: 18px; }
+    .badges { grid-template-columns: 1fr 1fr; } main { padding-top: 24px; } }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <a class="icon-btn" href="/" title="Back to nyxar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></a>
+    <div class="t">👤 Profile</div>
+    <a class="icon-btn" href="/leaderboard.html" title="Leaderboards">🏆</a>
+    <button class="icon-btn" id="acctBtn">Sign in</button>
+  </div>
+  <main>
+    <form class="search" id="find"><input name="u" placeholder="Find a player by username…" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Find a player"><button class="icon-btn">Find</button></form>
+    <div id="out"><div class="empty">Loading…</div></div>
+  </main>
+
+<script type="module">
+  import { games } from "/js/games.js";
+  import { account, api, GAME_NAMES } from "/js/account.js";
+  import * as P from "/js/progress.js";
+
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const themes = [["#8b5cf6","#22d3ee"],["#ec4899","#f97316"],["#22c55e","#06b6d4"],["#3b82f6","#a855f7"],
+                  ["#ef4444","#f59e0b"],["#14b8a6","#84cc16"],["#f43f5e","#8b5cf6"],["#e5e7eb","#9ca3af"]];
+  try { const t = themes[JSON.parse(localStorage.getItem("nyxar_theme")) || 0] || themes[0];
+        document.documentElement.style.setProperty("--accent", t[0]); document.documentElement.style.setProperty("--accent2", t[1]); } catch {}
+
+  const wanted = new URLSearchParams(location.search).get("u");
+  const medal = r => r === 1 ? "🥇" : r === 2 ? "🥈" : r === 3 ? "🥉" : `#${r}`;
+  const playLink = name => { const g = games.find(x => x.name === name); return g && /^\/games\/[\w-]+\/$/.test(g.url) ? `/play.html?g=${g.url.split("/")[2]}` : g ? g.url : "/"; };
+  P.visit(); P.check();
+
+  $("find").onsubmit = e => { e.preventDefault(); const u = e.target.u.value.trim(); if (u) location.href = `/profile.html?u=${encodeURIComponent(u)}`; };
+
+  function badgeGrid(earnedIds, withProgress) {
+    const s = P.stats();
+    return `<div class="badges">${P.ACHIEVEMENTS.map(a => {
+      const pr = withProgress ? P.progress(a, s) : { done: earnedIds.includes(a.id) };
+      const on = withProgress ? pr.done : earnedIds.includes(a.id);
+      const bar = withProgress && !on && a.goal > 1 ? `<div class="bar2"><i style="width:${Math.round(pr.value / pr.goal * 100)}%"></i></div>` : "";
+      return `<div class="badge ${on ? "on" : "off"}" title="${esc(a.desc)}"><div class="ic">${a.icon}</div><b>${esc(a.name)}</b><span>${esc(a.desc)}</span>${bar}</div>`;
+    }).join("")}</div>`;
+  }
+  function scoresCard(scores, title) {
+    const rows = Object.entries(scores).sort((a, b) => a[1].rank - b[1].rank);
+    return `<div class="card"><h2>${title}<small><a href="/leaderboard.html" style="color:inherit">All boards →</a></small></h2><div class="list">${rows.length ? rows.map(([g, x]) =>
+      `<a class="item" href="/leaderboard.html?game=${encodeURIComponent(g)}"><span>${esc(GAME_NAMES[g] || g)} <em>${medal(x.rank)}</em></span><b>${x.score.toLocaleString()}</b></a>`).join("")
+      : `<div class="empty">No leaderboard scores yet.</div>`}</div></div>`;
+  }
+
+  async function render() {
+    await account.ready;
+    const me = account.state.user;
+    const isMe = !wanted || (me && wanted.toLowerCase() === me.username.toLowerCase());
+    let pub = null;
+    const who = wanted || (me && me.username);
+    if (who && account.state.enabled) {
+      try { pub = await api(`/api/profile?u=${encodeURIComponent(who)}`); }
+      catch (e) { if (!isMe) { $("out").innerHTML = `<div class="card empty">😶 ${esc(e.message)}<br><a href="/leaderboard.html" style="color:var(--accent2)">Browse the leaderboards</a></div>`; return; } }
+    } else if (wanted) {
+      $("out").innerHTML = `<div class="card empty">Profiles are coming soon 🚧</div>`; return;
+    }
+    const name = pub ? pub.user.username : "You";
+    document.title = `${pub ? pub.user.username : "Your stats"} · nyxar.cloud`;
+    const sub = pub ? `Joined ${new Date(pub.user.since).toLocaleDateString([], { month: "long", year: "numeric" })}` : "Stats and badges saved on this device";
+    let html = `<div class="card who"><div class="av">${pub ? esc(name.slice(0, 2).toUpperCase()) : "🙂"}</div><div><h1>${esc(name)}</h1><p>${sub}</p></div></div>`;
+
+    if (isMe) {
+      const s = P.stats(), sum = P.summary(s);
+      html += `<div class="tiles">
+        <div class="tile"><b>${P.fmtTime(sum.total)}</b><span>Time played</span></div>
+        <div class="tile"><b>${sum.games}</b><span>Games tried</span></div>
+        <div class="tile"><b>${sum.plays}</b><span>Sessions</span></div>
+        <div class="tile"><b>${sum.days}</b><span>Days visited</span></div>
+        <div class="tile"><b>${sum.earned}/${P.ACHIEVEMENTS.length}</b><span>Badges</span></div></div>`;
+      if (pub) html += scoresCard(pub.scores, "Leaderboard scores");
+      const most = Object.entries(s.plays).map(([n, c]) => [n, c, s.time[n] || 0]).sort((a, b) => b[2] - a[2] || b[1] - a[1]).slice(0, 8);
+      const top = Math.max(1, ...most.map(m => m[2]));
+      html += `<div class="card"><h2>Most played<small>on this device</small></h2><div class="list">${most.length ? most.map(([n, c, t]) =>
+        `<a class="item" href="${esc(playLink(n))}"><span>${esc(n)} <em>· ${c} session${c === 1 ? "" : "s"}</em></span><b>${P.fmtTime(t)}</b><div class="bar2"><i style="width:${Math.max(3, t / top * 100)}%"></i></div></a>`).join("")
+        : `<div class="empty">Play something and it'll show up here 🎮<br><a href="/#games" style="color:var(--accent2)">Browse games</a></div>`}</div></div>`;
+      const bests = Object.entries(s.bests);
+      if (bests.length) html += `<div class="card"><h2>Best scores<small>on this device</small></h2><div class="list">${bests.map(([g, v]) =>
+        `<a class="item" href="/play.html?g=${encodeURIComponent(g)}"><span>${esc(GAME_NAMES[g] || g)}</span><b>${v.toLocaleString()}</b></a>`).join("")}</div></div>`;
+      html += `<div class="card"><h2>Achievements<small>${sum.earned} of ${P.ACHIEVEMENTS.length}</small></h2>${badgeGrid([], true)}</div>`;
+      if (!me && account.state.enabled) html += `<p class="note">Sign in to put your scores on the leaderboards and show your badges on a public profile.</p>`;
+      else if (me) html += `<p class="note">Your badges show on your public profile. Time played stays on this device.</p>`;
+    } else {
+      const earned = pub.badges.filter(id => P.BADGE_IDS.has(id));
+      const boards = Object.keys(pub.scores).length, firsts = Object.values(pub.scores).filter(x => x.rank === 1).length;
+      html += `<div class="tiles"><div class="tile"><b>${earned.length}</b><span>Badges</span></div><div class="tile"><b>${boards}</b><span>Leaderboards</span></div><div class="tile"><b>${firsts}</b><span>#1 spots</span></div></div>`;
+      html += scoresCard(pub.scores, "Scores");
+      const list = P.ACHIEVEMENTS.filter(a => earned.includes(a.id));
+      html += `<div class="card"><h2>Badges<small>${earned.length} of ${P.ACHIEVEMENTS.length}</small></h2>${list.length
+        ? `<div class="badges">${list.map(a => `<div class="badge on" title="${esc(a.desc)}"><div class="ic">${a.icon}</div><b>${esc(a.name)}</b><span>${esc(a.desc)}</span></div>`).join("")}</div>`
+        : `<div class="empty">No badges yet.</div>`}</div>`;
+    }
+    $("out").innerHTML = html;
+  }
+
+  $("acctBtn").onclick = () => account.open();
+  account.onChange(s => {
+    $("acctBtn").textContent = s.user ? `👤 ${s.user.username}` : "Sign in";
+    $("acctBtn").style.display = s.enabled === false ? "none" : "";
+    render();
+  });
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+</script>
+</body>
+</html>

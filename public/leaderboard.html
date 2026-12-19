@@ -42,7 +42,8 @@
   .row.me { background: color-mix(in srgb, var(--accent) 16%, transparent); }
   .rank { font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
   .rank.g1, .rank.g2, .rank.g3 { font-size: 1.3rem; }
-  .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  a.name:hover { text-decoration: underline; }
+  .name { color: inherit; text-decoration: none; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .score { font-weight: 800; font-variant-numeric: tabular-nums; }
   .empty { padding: 40px 20px; text-align: center; color: var(--muted); line-height: 1.6; }
   .mine { margin-top: 16px; padding: 16px 20px; border-radius: 18px; border: 1px solid var(--border); background: var(--panel); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -101,7 +102,7 @@
       ${data.accounts === false ? `<div class="empty">Leaderboards are coming soon 🚧</div>`
         : data.entries.length ? data.entries.map(e => `
         <div class="row ${e.username === me ? "me" : ""}"><span class="rank g${e.rank}">${medal(e.rank)}</span>
-          <span class="name">${esc(e.username)}</span><span class="score">${e.score.toLocaleString()}</span></div>`).join("")
+          <a class="name" href="/profile.html?u=${encodeURIComponent(e.username)}">${esc(e.username)}</a><span class="score">${e.score.toLocaleString()}</span></div>`).join("")
         : `<div class="empty">No scores yet. Be the first! 👑</div>`}`;
     $("mine").innerHTML = data.me ? `<div class="mine"><span>Your best: <b>${data.me.score.toLocaleString()}</b></span><span>Rank <b>#${data.me.rank}</b> of ${data.players}</span></div>`
       : account.state.enabled && !account.state.user ? `<div class="mine"><span>Sign in to get your score on the board.</span><button class="icon-btn" onclick="window.__openAcct()">Sign in</button></div>` : "";

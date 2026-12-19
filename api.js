@@ -13,6 +13,9 @@ export const SCORED_GAMES = {
   "clumsy-bird": 10_000,
   "radius-raid": 100_000_000,
   "breakout": 10_000_000,
+  "tower": 100_000,
+  "dino": 1_000_000,
+  "snake": 100_000,
 };
 
 const SESSION_DAYS = 30;
@@ -63,6 +66,15 @@ function memoryStore() {
       const out = {}; for (const b of best.values()) if (b.user_id === userId) out[b.game] = b.score; return out;
     },
     async players(game) { let n = 0; for (const b of best.values()) if (b.game === game) n++; return n; },
+    async setPassword(id, hash) { const u = users.get(id); if (u) u.pass_hash = hash; },
+    async endOtherSessions(userId, keepHash) { for (const [k, s] of sessions) if (s.user_id === userId && k !== keepHash) sessions.delete(k); },
+    async setBadges(id, list) { const u = users.get(id); if (u) u.badges = list.join(","); },
+    async userRanks(userId) {
+      const out = {};
+      for (const b of best.values()) if (b.user_id === userId) out[b.game] = { score: b.score, rank: await this.rank(b.game, b.score) };
+      return out;
+    },
+    async counts() { return { players: users.size, scores: best.size }; },
   };
 }
 
@@ -93,6 +105,7 @@ async function pgStore(url) {
         score BIGINT NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         PRIMARY KEY (user_id, game))`);
+      await q(`ALTER TABLE users ADD COLUMN IF NOT EXISTS badges TEXT NOT NULL DEFAULT ''`);
       await q(`CREATE INDEX IF NOT EXISTS best_scores_rank ON best_scores (game, score DESC, updated_at)`);
       await q(`DELETE FROM sessions WHERE expires_at < now()`);
     },
@@ -136,6 +149,18 @@ async function pgStore(url) {
       return Object.fromEntries(r.rows.map(x => [x.game, Number(x.score)]));
     },
     async players(game) { return Number((await q(`SELECT count(*) AS n FROM best_scores WHERE game = $1`, [game])).rows[0].n); },
+    async setPassword(id, hash) { await q(`UPDATE users SET pass_hash = $2 WHERE id = $1`, [id, hash]); },
+    async endOtherSessions(userId, keepHash) { await q(`DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2`, [userId, keepHash]); },
+    async setBadges(id, list) { await q(`UPDATE users SET badges = $2 WHERE id = $1`, [id, list.join(",")]); },
+    async userRanks(userId) {
+      const r = await q(`SELECT b.game, b.score, (SELECT count(*) FROM best_scores o WHERE o.game = b.game AND o.score > b.score) + 1 AS rank
+                         FROM best_scores b WHERE b.user_id = $1`, [userId]);
+      return Object.fromEntries(r.rows.map(x => [x.game, { score: Number(x.score), rank: Number(x.rank) }]));
+    },
+    async counts() {
+      const r = await q(`SELECT (SELECT count(*) FROM users) AS players, (SELECT count(*) FROM best_scores) AS scores`);
+      return { players: Number(r.rows[0].players), scores: Number(r.rows[0].scores) };
+    },
   };
 }
 
@@ -207,6 +232,7 @@ function readJson(req) {
   });
 }
 const publicUser = u => ({ username: u.username, since: u.created_at });
+const badgeList = u => String(u.badges || "").split(",").filter(Boolean);
 
 // ---------- Setup ----------
 export async function createApi() {
@@ -262,9 +288,20 @@ export async function createApi() {
 
       if (!store) return json(res, 503, { error: "Accounts aren't turned on yet." }), true;
 
+      // Public profile: username, join date, best scores with ranks, badges
+      if (route === "GET /api/profile") {
+        const name = url.searchParams.get("u") || "";
+        if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) return json(res, 404, { error: "No player with that name." }), true;
+        const u = await store.userByName(name);
+        if (!u) return json(res, 404, { error: "No player with that name." }), true;
+        return json(res, 200, { user: publicUser(u), scores: await store.userRanks(u.id), badges: badgeList(u) }), true;
+      }
+
+      if (route === "GET /api/community") return json(res, 200, await store.counts()), true;
+
       if (route === "GET /api/me") {
         const user = await currentUser(req);
-        return json(res, 200, user ? { user: publicUser(user), best: await store.userBests(user.id) } : { user: null }), true;
+        return json(res, 200, user ? { user: publicUser(user), best: await store.userBests(user.id), badges: badgeList(user) } : { user: null }), true;
       }
 
       // Everything below changes data: only accept same-site JSON requests
@@ -318,6 +355,29 @@ export async function createApi() {
         if (!Number.isInteger(score) || score < 0 || score > SCORED_GAMES[game]) return json(res, 400, { error: "That score doesn't look right." }), true;
         const r = await store.submit(user.id, game, score);
         return json(res, 200, { ...r, rank: await store.rank(game, r.best) }), true;
+      }
+
+      if (route === "POST /api/change-password") {
+        if (limited(`pw:${ip}`, 8, 600_000)) return json(res, 429, { error: "Too many tries. Wait a few minutes." }), true;
+        const { current, next } = body;
+        if (typeof current !== "string" || !(await checkPassword(current, user.pass_hash)))
+          return json(res, 401, { error: "Your current password is wrong." }), true;
+        const problem = passwordProblem(next);
+        if (problem) return json(res, 400, { error: problem }), true;
+        await store.setPassword(user.id, await hashPassword(next));
+        await store.endOtherSessions(user.id, sha256(readCookie(req, COOKIE) || ""));
+        return json(res, 200, { ok: true }), true;
+      }
+
+      // Achievement badges earned on this device, shown on the public profile
+      if (route === "POST /api/badges") {
+        if (limited(`badges:${user.id}`, 20, 60_000)) return json(res, 429, { error: "Slow down." }), true;
+        const ids = body.badges;
+        if (!Array.isArray(ids) || ids.length > 60 || !ids.every(x => typeof x === "string" && /^[a-z0-9-]{1,24}$/.test(x)))
+          return json(res, 400, { error: "Bad badges." }), true;
+        const merged = [...new Set([...badgeList(user), ...ids])].slice(0, 60);
+        await store.setBadges(user.id, merged);
+        return json(res, 200, { badges: merged }), true;
       }
 
       if (route === "POST /api/delete-account") {

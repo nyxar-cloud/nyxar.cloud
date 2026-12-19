@@ -30,6 +30,8 @@ public/
   leaderboard.html  leaderboards
   pc/             nyxar PC (v86 emulator + Linux, KolibriOS, FreeDOS)
   js/account.js   sign in / sign up / account screens
+  js/progress.js  play stats and achievements (saved on the device)
+  profile.html    your stats and badges, and public player profiles (/profile.html?u=name)
   404.html        "page not found" page
   favicon.svg     tab icon
 server.js         web server
@@ -71,3 +73,18 @@ Locally, `npm start` without `DATABASE_URL` uses a temporary in-memory store for
 
 Games report scores by sending `{ type: "nyxar:score", score }` to the player page with `postMessage`.
 Scores can be faked by someone who knows how, so treat leaderboards as just-for-fun.
+
+To give a new hosted game a leaderboard: add its slug and a score cap to `SCORED_GAMES` in `api.js`,
+add its name to `GAME_NAMES` in `public/js/account.js`, and make the game post its score when a round ends.
+
+API: `GET /api/status`, `/api/leaderboard?game=`, `/api/me`, `/api/profile?u=`, `/api/community`;
+`POST /api/signup`, `/api/login`, `/api/logout`, `/api/scores`, `/api/badges`, `/api/change-password`, `/api/delete-account`.
+
+## Achievements, stats and the PC
+
+Play time, sessions, local best scores and achievements are saved in the browser (`localStorage`).
+When someone is signed in, the badges they earn are copied to their account so they show on their profile.
+nyxar PC saves (💾) are stored in the browser's IndexedDB, gzipped, one per operating system.
+
+When you release an update, bump `VERSION` in `public/sw.js` and `NEWS_VERSION` / `NEWS` in `public/js/app.js`
+(that's the "What's new" popup).

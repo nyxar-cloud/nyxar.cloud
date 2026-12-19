@@ -371,7 +371,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 .acct-av.in { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; }
 
 /* explore cards */
-.explore { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 18px; }
+.explore { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 18px; }
 .ex { position: relative; display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: 20px; text-decoration: none; color: var(--text);
       border: 1px solid var(--border); cursor: pointer; text-align: left; font-family: inherit; font-size: inherit; overflow: hidden;
       background: linear-gradient(135deg, color-mix(in srgb, var(--c1) 30%, transparent), color-mix(in srgb, var(--c2) 40%, transparent));
@@ -384,4 +384,51 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 .ex-t small { color: rgba(255,255,255,.7); font-size: .8rem; line-height: 1.4; }
 .ex-new { position: absolute; top: 10px; right: 10px; font-size: .6rem; font-weight: 800; letter-spacing: .8px; text-transform: uppercase;
           padding: 3px 8px; border-radius: 99px; background: linear-gradient(90deg, #22c55e, #14b8a6); color: #fff; }
-@media (max-width: 900px) { .explore { grid-template-columns: 1fr; } }
+@media (max-width: 1200px) { .explore { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 700px) { .explore { grid-template-columns: 1fr; } }
+
+/* backgrounds */
+#bgfx { position: fixed; inset: 0; z-index: -3; pointer-events: none; overflow: hidden; display: none; }
+body[data-bg="aurora"] #bgfx, body[data-bg="grid"] #bgfx { display: block; }
+body[data-bg="aurora"] #bgfx i { position: absolute; width: 60vmax; height: 60vmax; border-radius: 50%; filter: blur(90px); opacity: .32; mix-blend-mode: screen;
+  animation: drift 26s ease-in-out infinite alternate; }
+body[data-bg="aurora"] #bgfx i:nth-child(1) { background: var(--accent); top: -20vmax; left: -10vmax; }
+body[data-bg="aurora"] #bgfx i:nth-child(2) { background: var(--accent2); top: 10vmax; right: -20vmax; animation-duration: 32s; animation-delay: -8s; }
+body[data-bg="aurora"] #bgfx i:nth-child(3) { background: color-mix(in srgb, var(--accent) 50%, #ec4899); bottom: -30vmax; left: 20vmax; animation-duration: 38s; animation-delay: -16s; }
+@keyframes drift { 0% { transform: translate(0, 0) scale(1); } 50% { transform: translate(8vmax, 6vmax) scale(1.15); } 100% { transform: translate(-6vmax, 10vmax) scale(.9); } }
+body[data-bg="grid"] #bgfx::before { content: ""; position: absolute; left: -50%; right: -50%; bottom: -10%; height: 70%;
+  background-image: linear-gradient(color-mix(in srgb, var(--accent) 45%, transparent) 1px, transparent 1px),
+                    linear-gradient(90deg, color-mix(in srgb, var(--accent) 45%, transparent) 1px, transparent 1px);
+  background-size: 60px 60px; transform: perspective(500px) rotateX(62deg); transform-origin: top;
+  animation: gridmove 3s linear infinite; mask-image: linear-gradient(transparent, #000 40%); -webkit-mask-image: linear-gradient(transparent, #000 40%); }
+body[data-bg="grid"] #bgfx::after { content: ""; position: absolute; left: 50%; top: 30%; width: 70vmin; height: 70vmin; transform: translate(-50%, -50%);
+  border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--accent2) 30%, transparent), transparent 65%); }
+body[data-bg="grid"] #bgfx i { display: none; }
+@keyframes gridmove { to { background-position: 0 60px; } }
+body.calm #bgfx i, body.calm #bgfx::before { animation: none; }
+.bgpick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bgpick button { padding: 11px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font: 600 .88rem inherit; font-family: inherit; cursor: pointer; transition: .2s; }
+.bgpick button:hover { background: var(--panel-hover); }
+.bgpick button.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.panel-link { display: block; width: 100%; margin-top: 10px; padding: 11px; border-radius: 11px; border: 1px solid var(--border); background: var(--panel);
+  color: var(--text); text-decoration: none; text-align: center; font: 600 .9rem inherit; font-family: inherit; cursor: pointer; }
+.panel-link:hover { background: var(--panel-hover); }
+button.foot-link { background: none; border: 0; font: inherit; cursor: pointer; padding: 0; }
+
+/* what's new */
+.news-overlay { position: fixed; inset: 0; z-index: 65; background: rgba(0,0,0,.6); backdrop-filter: blur(6px); display: grid; place-items: center; padding: 18px;
+  opacity: 0; transition: opacity .25s; }
+.news-overlay.open { opacity: 1; }
+.news { width: min(440px, 100%); max-height: 90vh; overflow-y: auto; background: #0e0c18; border: 1px solid var(--border); border-radius: 26px; box-shadow: 0 30px 90px rgba(0,0,0,.6);
+  transform: translateY(16px) scale(.97); transition: transform .35s var(--ease); }
+.news-overlay.open .news { transform: none; }
+.news-top { padding: 26px 26px 20px; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, transparent), color-mix(in srgb, var(--accent2) 25%, transparent)); border-radius: 26px 26px 0 0; }
+.news-top span { font-size: .7rem; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; opacity: .8; }
+.news-top h2 { font-size: 1.6rem; letter-spacing: -.8px; margin-top: 4px; }
+.news ul { list-style: none; padding: 10px 22px; }
+.news li { display: flex; gap: 14px; align-items: flex-start; padding: 11px 0; border-bottom: 1px solid rgba(255,255,255,.05); }
+.news li:last-child { border-bottom: 0; }
+.news .ni { font-size: 1.4rem; width: 32px; text-align: center; flex-shrink: 0; }
+.news li b { display: block; font-size: .95rem; }
+.news li small { color: var(--muted); font-size: .83rem; line-height: 1.45; }
+.news-go { display: block; width: calc(100% - 44px); margin: 6px 22px 22px; padding: 13px; border-radius: 14px; border: 0; background: #fff; color: #000; font: 700 .95rem inherit; font-family: inherit; cursor: pointer; }

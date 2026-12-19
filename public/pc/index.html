@@ -67,6 +67,11 @@
   #toast { position: fixed; bottom: 24px; left: 50%; transform: translate(-50%, 20px); opacity: 0; z-index: 9; pointer-events: none;
            background: rgba(20,18,32,.95); border: 1px solid var(--border); padding: 11px 18px; border-radius: 12px; font-size: .9rem; transition: .3s var(--ease); }
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .os .resume { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px; padding: 9px 10px 9px 12px; border-radius: 12px;
+                 background: color-mix(in srgb, var(--accent) 18%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); font-size: .82rem; }
+  .os .resume b { font-weight: 700; }
+  .os .resume small { color: var(--muted); display: block; font-size: .74rem; }
+  .os .resume .x { border: 0; background: rgba(255,255,255,.08); color: var(--text); width: 28px; height: 28px; border-radius: 8px; cursor: pointer; flex-shrink: 0; }
   @media (max-width: 600px) { .hide-sm { display: none; } h1 { font-size: 1.9rem; } }
 </style>
 </head>
@@ -81,6 +86,7 @@
     </div>
     <div class="tools hidden" id="tools">
       <button class="icon-btn hide-sm" id="cad" title="Send Ctrl+Alt+Delete">Ctrl+Alt+Del</button>
+      <button class="icon-btn" id="saveBtn" title="Save this PC so you can resume later">💾 <span class="hide-sm">Save</span></button>
       <button class="icon-btn" id="restart" title="Restart">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
       </button>
@@ -95,7 +101,7 @@
 
   <main id="picker">
     <h1>nyxar PC 🖥️</h1>
-    <p class="lead">A real computer that runs inside your browser. Pick an operating system to boot it up. Everything runs on your device, resets when you turn it off, and has no internet connection.</p>
+    <p class="lead">A real computer that runs inside your browser. Pick an operating system to boot it up. Everything runs on your device and has no internet connection. Press 💾 Save to keep your PC exactly as it is and resume it later.</p>
     <div class="os-grid" id="osGrid"></div>
     <p class="note">
       Powered by <a href="https://github.com/copy/v86" target="_blank" rel="noopener">v86</a> (BSD-2 license), an x86 PC emulator.
@@ -141,16 +147,44 @@
   try { const t = themes[JSON.parse(localStorage.getItem("nyxar_theme")) || 0] || themes[0];
         document.documentElement.style.setProperty("--accent", t[0]); document.documentElement.style.setProperty("--accent2", t[1]); } catch {}
 
-  $("osGrid").innerHTML = OSES.map(o => `
-    <button class="os" data-os="${o.id}">
+  // ---- Saved PCs (IndexedDB, on this device only) ----
+  const DB = () => new Promise((ok, no) => {
+    const r = indexedDB.open("nyxar-pc", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("saves");
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  });
+  async function dbDo(mode, fn) {
+    const db = await DB();
+    return new Promise((ok, no) => {
+      const tx = db.transaction("saves", mode), st = tx.objectStore("saves"), req = fn(st);
+      tx.oncomplete = () => { ok(req && req.result); db.close(); }; tx.onerror = tx.onabort = () => { no(tx.error); db.close(); };
+    });
+  }
+  const getSave = id => dbDo("readonly", st => st.get(id)).catch(() => null);
+  const putSave = (id, v) => dbDo("readwrite", st => st.put(v, id));
+  const delSave = id => dbDo("readwrite", st => st.delete(id));
+  const canZip = typeof CompressionStream === "function";
+  const zip = async (buf, how) => new Response(new Blob([buf]).stream().pipeThrough(how === "gzip" ? new CompressionStream("gzip") : new DecompressionStream("gzip"))).arrayBuffer();
+  const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+  const mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB";
+
+  async function drawGrid() {
+    const saves = {};
+    for (const o of OSES) { const v = await getSave(o.id); if (v) saves[o.id] = v; }
+    $("osGrid").innerHTML = OSES.map(o => `
+    <div class="os" data-os="${o.id}" role="button" tabindex="0">
       <div class="ic" style="background:linear-gradient(135deg, ${o.colors[0]}, ${o.colors[1]})">${o.icon}</div>
       <h2>${o.name}</h2><p>${o.desc}</p>
       <div class="meta">${o.tags.map(t => `<span>${t}</span>`).join("")}</div>
-    </button>`).join("");
+      ${saves[o.id] ? `<div class="resume" data-resume="${o.id}"><div><b>▶ Resume saved PC</b><small>Saved ${ago(saves[o.id].at)} · ${mb(saves[o.id].data.byteLength)}</small></div>
+        <button class="x" data-del="${o.id}" title="Delete this save" aria-label="Delete this save">✕</button></div>` : ""}
+    </div>`).join("");
+  }
+  drawGrid();
 
   let emulator = null, current = null;
 
-  function boot(os) {
+  function boot(os, state) {
     current = os;
     $("picker").classList.add("hidden");
     $("machine").classList.remove("hidden");
@@ -158,7 +192,7 @@
     $("osName").textContent = `Running ${os.name}`;
     $("hint").textContent = os.hint;
     $("boot").classList.remove("hidden");
-    $("bootText").textContent = `Starting ${os.name}…`;
+    $("bootText").textContent = state ? `Resuming ${os.name}…` : `Starting ${os.name}…`;
     $("bootBar").style.width = "0%";
     history.replaceState(null, "", `#${os.id}`);
 
@@ -172,6 +206,7 @@
       ...os.media,
       autostart: true,
       disable_speaker: false,
+      ...(state ? { initial_state: { buffer: state } } : {}),
       // no network_relay_url: the PC has no internet on purpose
     });
     emulator.add_listener("download-progress", e => {
@@ -179,7 +214,27 @@
     });
     emulator.add_listener("emulator-ready", () => { $("bootBar").style.width = "100%"; });
     emulator.add_listener("emulator-started", () => setTimeout(() => $("boot").classList.add("hidden"), 400));
+    import("/js/progress.js").then(p => { p.bump("pc"); p.check(toast); }).catch(() => {});
   }
+  async function resume(os) {
+    const v = await getSave(os.id);
+    if (!v) return boot(os);
+    toast("Loading your saved PC…");
+    try { boot(os, v.zipped ? await zip(v.data, "gunzip") : v.data); }
+    catch { toast("That save couldn't be loaded"); boot(os); }
+  }
+  let saving = false;
+  $("saveBtn").onclick = async () => {
+    if (!emulator || saving) return;
+    saving = true; $("saveBtn").disabled = true; toast("💾 Saving…");
+    try {
+      const raw = await emulator.save_state();
+      const data = canZip ? await zip(raw, "gzip") : raw;
+      await putSave(current.id, { at: Date.now(), zipped: canZip, data });
+      toast(`💾 Saved (${mb(data.byteLength)}). Resume it from the PC menu.`);
+    } catch (e) { toast(e && e.name === "QuotaExceededError" ? "Not enough storage space to save" : "Couldn't save the PC"); }
+    saving = false; $("saveBtn").disabled = false;
+  };
 
   async function powerOff() {
     if (emulator) { try { await emulator.destroy(); } catch {} emulator = null; }
@@ -189,11 +244,17 @@
     $("picker").classList.remove("hidden");
     $("osName").textContent = "Pick an operating system";
     history.replaceState(null, "", location.pathname);
+    drawGrid();
   }
 
-  $("osGrid").addEventListener("click", e => {
+  $("osGrid").addEventListener("click", async e => {
+    const del = e.target.closest("[data-del]");
+    if (del) { e.stopPropagation(); if (confirm("Delete this saved PC?")) { await delSave(del.dataset.del); drawGrid(); toast("Save deleted"); } return; }
+    const res = e.target.closest("[data-resume]");
+    if (res) return resume(OSES.find(o => o.id === res.dataset.resume));
     const b = e.target.closest("[data-os]"); if (b) boot(OSES.find(o => o.id === b.dataset.os));
   });
+  $("osGrid").addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches("[data-os]")) { e.preventDefault(); e.target.click(); } });
   $("power").onclick = () => { powerOff(); toast("PC turned off"); };
   $("restart").onclick = async () => { const os = current; await powerOff(); boot(os); toast("🔄 Restarting…"); };
   $("cad").onclick = () => { emulator && emulator.keyboard_send_scancodes([0x1D, 0x38, 0x53, 0x53 | 0x80, 0x38 | 0x80, 0x1D | 0x80]); };

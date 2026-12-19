@@ -106,6 +106,7 @@
 <script type="module">
   import { games } from "/js/games.js";
   import { account, GAME_NAMES } from "/js/account.js";
+  import * as progress from "/js/progress.js";
 
   const $ = id => document.getElementById(id);
   const store = {
@@ -167,9 +168,14 @@
         if (e.source !== frame.contentWindow || e.origin !== location.origin) return;
         if (!e.data || e.data.type !== "nyxar:score") return;
         const score = Math.floor(Number(e.data.score));
-        if (!Number.isFinite(score) || score <= 0) return;
+        if (!Number.isFinite(score) || score <= 0 || score > 1e9) return;
+        const localBest = progress.recordScore(slug, score);
+        progress.check(toast);
         await account.ready;
-        if (!account.state.enabled) return;
+        if (!account.state.enabled) {
+          showPop(localBest ? `🏆 New best: <b>${score.toLocaleString()}</b>` : `Score <b>${score.toLocaleString()}</b> · Best ${progress.stats().bests[slug].toLocaleString()}`);
+          return;
+        }
         if (!account.state.user) {
           showPop(`Score <b>${score.toLocaleString()}</b> · Sign in to save it <button id="popSignin">Sign in</button>`, 8000);
           pop.querySelector("#popSignin").onclick = () => { pending = score; account.open("signup"); };
@@ -182,6 +188,8 @@
         try {
           const r = await account.submitScore(slug, score);
           if (!r) return;
+          progress.recordRank(r.rank);
+          progress.check(toast);
           showPop(r.newBest
             ? `🏆 New best: <b>${r.best.toLocaleString()}</b> · Rank #${r.rank} <a href="/leaderboard.html?game=${slug}">Board</a>`
             : `Score <b>${score.toLocaleString()}</b> · Your best is ${r.best.toLocaleString()} <a href="/leaderboard.html?game=${slug}">Board</a>`);
@@ -190,6 +198,19 @@
       // If they signed in after a round, save that round's score
       account.onChange(s => { if (s.user && pending !== null) { const p = pending; pending = null; send(p); } });
     }
+
+    // Play stats: count this play, and time played while the tab is visible
+    progress.recordPlay(game.name);
+    let session = 0, pendingSec = 0;
+    setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      session += 5; pendingSec += 5;
+      if (pendingSec >= 15) { progress.recordTime(game.name, pendingSec, session); pendingSec = 0; progress.check(toast); }
+    }, 5000);
+    const flush = () => { if (pendingSec) { progress.recordTime(game.name, pendingSec, session); pendingSec = 0; } };
+    addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flush());
+    setTimeout(() => progress.check(toast), 1500);
 
     // Recent games
     const recent = store.get("recent", []);
@@ -211,6 +232,7 @@
       store.set("favs", adding ? [...favs, game.name] : favs.filter(f => f !== game.name));
       drawFav();
       toast(adding ? `⭐ Added ${game.name} to favorites` : `Removed from favorites`);
+      if (adding) setTimeout(() => progress.check(toast), 2100);
       frame.focus();
     };
 

@@ -1,4 +1,5 @@
 import { games } from "./games.js";
+import * as progress from "./progress.js";
 games.forEach((g, i) => g.rank = i);
 
 /* ---------- Helpers ---------- */
@@ -40,7 +41,7 @@ let favs = store.get("favs", []);
 let recent = store.get("recent", []);
 let category = "All";
 let sortMode = store.get("sort", "popular");
-if (!["popular", "az", "za", "here"].includes(sortMode)) sortMode = "popular";
+if (!["popular", "az", "za", "here", "most"].includes(sortMode)) sortMode = "popular";
 let view = store.get("view", "grid");
 
 const starFill = `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/></svg>`;
@@ -69,6 +70,7 @@ function sorted(list) {
   if (sortMode === "az") l.sort((a, b) => a.name.localeCompare(b.name));
   else if (sortMode === "za") l.sort((a, b) => b.name.localeCompare(a.name));
   else if (sortMode === "here") l.sort((a, b) => (b.badge === "here") - (a.badge === "here") || a.rank - b.rank);
+  else if (sortMode === "most") { const s = progress.stats(); l.sort((a, b) => (s.time[b.name] || 0) - (s.time[a.name] || 0) || (s.plays[b.name] || 0) - (s.plays[a.name] || 0) || a.rank - b.rank); }
   else l.sort((a, b) => a.rank - b.rank);
   return l;
 }
@@ -194,6 +196,7 @@ document.addEventListener("click", e => { if (!e.target.closest(".search-wrap"))
 function randomGame() {
   const g = games[Math.floor(Math.random() * games.length)];
   toast(`🎲 How about ${g.name}?`);
+  progress.bump("random"); setTimeout(() => progress.check(toast), 2200);
   const card = document.querySelector(`#grid [data-game="${CSS.escape(g.name)}"]`);
   if (card) {
     card.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -291,7 +294,7 @@ function applyTheme(i) {
 }
 $("swatches").innerHTML = themes.map((t, i) =>
   `<div class="swatch" data-i="${i}" style="background:linear-gradient(135deg, ${t[0]}, ${t[1]})"></div>`).join("");
-$("swatches").addEventListener("click", e => { if (e.target.dataset.i) applyTheme(+e.target.dataset.i); });
+$("swatches").addEventListener("click", e => { if (e.target.dataset.i) { applyTheme(+e.target.dataset.i); progress.bump("theme"); progress.check(toast); } });
 applyTheme(theme);
 
 $("nameInput").value = userName;
@@ -303,7 +306,7 @@ $("calmToggle").checked = calm;
 document.body.classList.toggle("calm", calm);
 $("calmToggle").onchange = e => { calm = e.target.checked; store.set("calm", calm); document.body.classList.toggle("calm", calm); };
 $("resetBtn").onclick = () => {
-  if (!confirm("Reset all settings, favorites and recent games?")) return;
+  if (!confirm("Reset all settings, favorites, recent games, stats and badges on this device?")) return;
   Object.keys(localStorage).filter(k => k.startsWith("nyxar_")).forEach(k => localStorage.removeItem(k));
   location.reload();
 };
@@ -348,7 +351,7 @@ document.querySelectorAll("[data-nav]").forEach(a => a.addEventListener("click",
 /* ---------- Accounts ---------- */
 window.__nyxarOpenSettings = openPanel;
 window.__nyxarToast = toast;
-import("/js/account.js").then(({ account }) => {
+import("/js/account.js").then(({ account, GAME_NAMES }) => {
   const open = () => account.open();
   $("acctBtn").onclick = open;
   $("tabMe").onclick = () => account.state.enabled === false ? openPanel() : open();
@@ -361,7 +364,8 @@ import("/js/account.js").then(({ account }) => {
     else $("acctAv").innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>`;
     $("acctAv").classList.toggle("in", !!u);
     const n = Object.keys(s.best || {}).length;
-    $("exBoards").textContent = u ? (n ? `You're on ${n} leaderboard${n === 1 ? "" : "s"}. See where you rank.` : "Play a scored game to get on the board.") : "Sign in and compete for the top score in 5 games.";
+    $("exBoards").textContent = u ? (n ? `You're on ${n} leaderboard${n === 1 ? "" : "s"}. See where you rank.` : "Play a scored game to get on the board.") : `Sign in and compete for the top score in ${Object.keys(GAME_NAMES).length} games.`;
+    if (s.enabled === false) $("exBoards").textContent = "Top scores from nyxar players. Coming soon.";
   });
 });
 $("exCloud").onclick = () => {
@@ -376,9 +380,17 @@ $("toTop").onclick = () => scrollTo({ top: 0, behavior: "smooth" });
 
 /* ---------- Starfield (with mouse parallax) ---------- */
 const c = $("stars"), ctx = c.getContext("2d");
-let stars = [], starsOn = store.get("stars", true), mouse = { x: 0, y: 0 }, cam = { x: 0, y: 0 };
-$("starsToggle").checked = starsOn;
-$("starsToggle").onchange = e => { starsOn = e.target.checked; store.set("stars", starsOn); if (!starsOn) ctx.clearRect(0, 0, c.width, c.height); };
+let bg = store.get("bg", store.get("stars", true) ? "stars" : "off");
+if (!["stars", "aurora", "grid", "off"].includes(bg)) bg = "stars";
+let stars = [], starsOn = bg === "stars", mouse = { x: 0, y: 0 }, cam = { x: 0, y: 0 };
+function applyBg(v) {
+  bg = v; store.set("bg", v); starsOn = v === "stars";
+  if (!starsOn) ctx.clearRect(0, 0, c.width, c.height);
+  document.body.dataset.bg = v;
+  document.querySelectorAll("#bgPick [data-bg]").forEach(b => b.classList.toggle("on", b.dataset.bg === v));
+}
+$("bgPick").addEventListener("click", e => { const b = e.target.closest("[data-bg]"); if (b) { applyBg(b.dataset.bg); progress.bump("theme"); progress.check(toast); } });
+applyBg(bg);
 addEventListener("pointermove", e => { mouse.x = e.clientX / innerWidth - .5; mouse.y = e.clientY / innerHeight - .5; });
 function resize() {
   const dpr = Math.min(devicePixelRatio || 1, 2);
@@ -419,6 +431,40 @@ function draw() {
   requestAnimationFrame(draw);
 }
 addEventListener("resize", resize); resize(); draw();
+
+/* ---------- Stats, badges, what's new ---------- */
+progress.visit();
+const sum = progress.summary();
+$("exBadges").textContent = sum.earned ? `${sum.earned} of ${progress.ACHIEVEMENTS.length} badges earned. Keep going!` : `${progress.ACHIEVEMENTS.length} badges to earn as you play.`;
+setTimeout(() => progress.check(toast), 2500);
+
+const NEWS_VERSION = 4;
+const NEWS = [
+  ["🎮", "3 new games", "Tower Blocks, Dino Run and Snake play right here, with leaderboards."],
+  ["🏅", "Achievements", `${progress.ACHIEVEMENTS.length} badges to earn. They show on your profile.`],
+  ["👤", "Player profiles", "Tap a name on a leaderboard to see their scores and badges."],
+  ["📊", "Play stats", "Time played, most played games and your best scores. Try the “Most played” sort."],
+  ["💾", "PC save states", "Save the nyxar PC and pick up right where you left off."],
+  ["🌌", "New backgrounds", "Stars, Aurora, Grid or Plain. Find it in Settings."],
+  ["🔑", "Change password", "Now in your account menu."],
+];
+function showNews() {
+  const o = document.createElement("div");
+  o.className = "news-overlay";
+  o.innerHTML = `<div class="news" role="dialog" aria-modal="true" aria-label="What's new">
+    <div class="news-top"><span>Update ${NEWS_VERSION}</span><h2>What's new on nyxar</h2></div>
+    <ul>${NEWS.map(([i, t, d]) => `<li><span class="ni">${i}</span><div><b>${t}</b><small>${d}</small></div></li>`).join("")}</ul>
+    <button class="news-go">Let's go</button></div>`;
+  const close = () => { o.classList.remove("open"); setTimeout(() => o.remove(), 250); store.set("news", NEWS_VERSION); };
+  o.addEventListener("click", e => { if (e.target === o || e.target.closest(".news-go")) close(); });
+  document.addEventListener("keydown", function esc(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", esc); } });
+  document.body.appendChild(o);
+  requestAnimationFrame(() => o.classList.add("open"));
+}
+$("newsBtn").onclick = () => { closePanel(); showNews(); };
+$("newsFoot").onclick = showNews;
+// Show it once after each update
+if (store.get("news", 0) < NEWS_VERSION) setTimeout(showNews, 1400);
 
 /* ---------- Go ---------- */
 setView(view);

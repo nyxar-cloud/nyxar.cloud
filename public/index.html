@@ -35,6 +35,7 @@
   </div>
 </div>
 
+<div id="bgfx" aria-hidden="true"><i></i><i></i><i></i></div>
 <canvas id="stars"></canvas>
 <div class="glow one"></div>
 <div class="glow two"></div>
@@ -85,17 +86,20 @@
     <a class="ex" href="/pc/" style="--c1:#0ea5e9;--c2:#1e1b4b">
       <span class="ex-ic">🖥️</span>
       <span class="ex-t"><b>nyxar PC</b><small>Boot a real computer in your browser: Linux, KolibriOS or FreeDOS.</small></span>
-      <span class="ex-new">New</span>
     </a>
     <a class="ex" href="/leaderboard.html" style="--c1:#f59e0b;--c2:#7c2d12">
       <span class="ex-ic">🏆</span>
-      <span class="ex-t"><b>Leaderboards</b><small id="exBoards">Sign in and compete for the top score in 5 games.</small></span>
-      <span class="ex-new">New</span>
+      <span class="ex-t"><b>Leaderboards</b><small id="exBoards">Sign in and compete for the top score.</small></span>
     </a>
     <button class="ex" id="exCloud" style="--c1:#6366f1;--c2:#0c4a6e">
       <span class="ex-ic">☁️</span>
       <span class="ex-t"><b>Cloud Gaming</b><small>Fortnite and more, streamed straight to your browser.</small></span>
     </button>
+    <a class="ex" href="/profile.html" style="--c1:#ec4899;--c2:#4c1d95">
+      <span class="ex-ic">🏅</span>
+      <span class="ex-t"><b>Achievements</b><small id="exBadges">Earn badges as you play.</small></span>
+      <span class="ex-new">New</span>
+    </a>
   </section>
 
   <section id="recentSection" class="hidden">
@@ -123,6 +127,7 @@
           <option value="az">A → Z</option>
           <option value="za">Z → A</option>
           <option value="here">Plays here first</option>
+          <option value="most">Most played</option>
         </select>
         <div class="seg">
           <button id="viewGrid" class="active" title="Grid view"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg></button>
@@ -140,7 +145,7 @@
     <div class="logo-mark"><svg viewBox="0 0 24 24" fill="#fff"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></div>
     <div>nyxar<span class="grad-text">.cloud</span></div>
   </a>
-  <span><a href="/games/credits.html" class="foot-link">Game credits</a> · © <span id="year"></span> nyxar.cloud · made with 💜</span>
+  <span><a href="/games/credits.html" class="foot-link">Game credits</a> · <button class="foot-link" id="newsFoot">What's new</button> · © <span id="year"></span> nyxar.cloud · made with 💜</span>
 </footer>
 
 <nav class="tabbar" aria-label="Main">
@@ -172,8 +177,14 @@
   </div>
 
   <div class="group">
+    <span class="group-label">Background</span>
+    <div class="bgpick" id="bgPick">
+      <button data-bg="stars">✨ Stars</button><button data-bg="aurora">🌌 Aurora</button><button data-bg="grid">🟪 Grid</button><button data-bg="off">⬛ Plain</button>
+    </div>
+  </div>
+
+  <div class="group">
     <span class="group-label">Preferences</span>
-    <label class="toggle">Starfield background <span class="switch"><input type="checkbox" id="starsToggle"><span></span></span></label>
     <label class="toggle">24-hour clock <span class="switch"><input type="checkbox" id="clock24"><span></span></span></label>
     <label class="toggle">Reduce motion <span class="switch"><input type="checkbox" id="calmToggle"><span></span></span></label>
   </div>
@@ -188,6 +199,8 @@
     </div>
   </div>
 
+  <a class="panel-link" href="/profile.html">🏅 Your stats &amp; badges</a>
+  <button class="panel-link" id="newsBtn">🆕 What's new</button>
   <button class="danger" id="resetBtn">Reset all settings &amp; favorites</button>
 </aside>
 

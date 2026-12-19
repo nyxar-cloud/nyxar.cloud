@@ -1,7 +1,8 @@
 // Shared account code: sign in / sign up / account sheet, used on every page.
 // Usage: import { account } from "/js/account.js"; account.open(); account.onChange(fn);
 
-const GAME_NAMES = { "2048": "2048", "hextris": "Hextris", "clumsy-bird": "Clumsy Bird", "radius-raid": "Radius Raid", "breakout": "Breakout" };
+import { unlockedIds, summary, fmtTime } from "/js/progress.js";
+const GAME_NAMES = { "2048": "2048", "hextris": "Hextris", "clumsy-bird": "Clumsy Bird", "radius-raid": "Radius Raid", "breakout": "Breakout", "tower": "Tower Blocks", "dino": "Dino Run", "snake": "Snake" };
 export { GAME_NAMES };
 
 const css = `
@@ -38,10 +39,15 @@ const css = `
 .acct .best b { font-variant-numeric: tabular-nums; }
 .acct .none { color: #8c89a8; font-size: .9rem; padding: 6px 0; }
 .acct h3 { font-size: .78rem; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: #8c89a8; margin: 18px 0 10px; }
+.acct-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 16px; }
+.acct-stats div { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.07); border-radius: 12px; padding: 10px; text-align: center; }
+.acct-stats b { display: block; font-size: 1.1rem; }
+.acct-stats span { font-size: .72rem; color: #8c89a8; }
+.acct form[data-pwform] { margin: 4px 0 6px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.03); }
 .acct .off { text-align: center; color: #8c89a8; line-height: 1.6; padding: 10px 0; }
 `;
 
-const state = { user: null, best: {}, enabled: null, loaded: false };
+const state = { user: null, best: {}, badges: [], enabled: null, loaded: false };
 const listeners = new Set();
 let overlay, view = "login";
 
@@ -65,12 +71,22 @@ async function load() {
     state.enabled = s.accounts;
     if (s.accounts) {
       const me = await api("/api/me");
-      state.user = me.user; state.best = me.best || {};
+      state.user = me.user; state.best = me.best || {}; state.badges = me.badges || [];
+      syncBadges();
     }
   } catch { state.enabled = false; }
   state.loaded = true;
   emit();
 }
+
+// Copy badges earned on this device to the account (shown on the public profile)
+async function syncBadges() {
+  if (!state.enabled || !state.user) return;
+  const missing = unlockedIds().filter(id => !state.badges.includes(id));
+  if (!missing.length) return;
+  try { state.badges = (await api("/api/badges", { badges: missing })).badges; } catch {}
+}
+window.addEventListener("nyxar:badges", syncBadges);
 
 function ensureDom() {
   if (overlay) return;
@@ -88,17 +104,30 @@ function render() {
   const head = title => `<div class="acct-head"><h2>${title}</h2><button class="acct-x" data-close aria-label="Close">✕</button></div>`;
 
   if (state.enabled === false) {
-    box.innerHTML = head("Accounts") + `<p class="off">Accounts are coming soon 🚧<br>Your favorites and settings are still saved on this device.</p>`;
+    box.innerHTML = head("Accounts") + `<p class="off">Accounts are coming soon 🚧<br>Your favorites, stats and badges are still saved on this device.</p>
+      <a class="ghost" href="/profile.html">🏅 Your stats & badges</a>`;
   } else if (state.user) {
     const rows = Object.entries(state.best);
+    const sum = summary();
     box.innerHTML = head("Your account") + `
       <div class="who"><div class="avatar">${esc(state.user.username.slice(0, 2).toUpperCase())}</div>
         <div><b>${esc(state.user.username)}</b><span>Joined ${new Date(state.user.since).toLocaleDateString([], { month: "long", year: "numeric" })}</span></div></div>
+      <div class="acct-stats"><div><b>${sum.earned}</b><span>Badges</span></div><div><b>${fmtTime(sum.total)}</b><span>Played</span></div><div><b>${sum.games}</b><span>Games</span></div></div>
       <h3>Your best scores</h3>
       <div class="bests">${rows.length ? rows.map(([g, s]) => `<div class="best"><span>${esc(GAME_NAMES[g] || g)}</span><b>${fmt(s)}</b></div>`).join("")
-        : `<div class="none">No scores yet. Play 2048, Hextris, Clumsy Bird, Radius Raid or Breakout to get on the leaderboards.</div>`}</div>
-      <a class="ghost" href="/leaderboard.html" style="margin-top:16px">🏆 View leaderboards</a>
+        : `<div class="none">No scores yet. Play ${Object.values(GAME_NAMES).join(", ")} to get on the leaderboards.</div>`}</div>
+      <a class="ghost" href="/profile.html?u=${encodeURIComponent(state.user.username)}" style="margin-top:16px">👤 Your profile & badges</a>
+      <a class="ghost" href="/leaderboard.html">🏆 View leaderboards</a>
       <button class="ghost" data-act="settings" ${window.__nyxarOpenSettings ? "" : "hidden"}>⚙️ Settings</button>
+      <button class="ghost" data-act="pw">🔑 Change password</button>
+      <form data-pwform hidden>
+        <label for="pw-cur">Current password</label>
+        <input id="pw-cur" name="current" type="password" autocomplete="current-password" maxlength="128" required>
+        <label for="pw-new">New password</label>
+        <input id="pw-new" name="next" type="password" autocomplete="new-password" minlength="6" maxlength="128" required>
+        <div class="err" data-err></div>
+        <button class="primary" type="submit">Save new password</button>
+      </form>
       <button class="ghost" data-act="logout">Sign out</button>
       <button class="ghost danger" data-act="delete">Delete account</button>`;
   } else {
@@ -126,6 +155,7 @@ async function onClick(e) {
   if (t.dataset.close !== undefined) return close();
   if (t.dataset.view) { view = t.dataset.view; return render(); }
   const act = t.dataset.act;
+  if (act === "pw") { const f = overlay.querySelector("[data-pwform]"); f.hidden = !f.hidden; if (!f.hidden) f.current.focus(); }
   if (act === "settings") { close(); window.__nyxarOpenSettings && window.__nyxarOpenSettings(); }
   if (act === "logout") { try { await api("/api/logout", {}); } catch {} state.user = null; state.best = {}; view = "login"; render(); emit(); toast("Signed out"); }
   if (act === "delete") {
@@ -137,13 +167,24 @@ async function onClick(e) {
 }
 
 async function onSubmit(e) {
+  if (e.target.matches("[data-pwform]")) {
+    e.preventDefault();
+    const f = e.target, err = f.querySelector("[data-err]"), btn = f.querySelector("button");
+    btn.disabled = true; err.textContent = "";
+    try { await api("/api/change-password", { current: f.current.value, next: f.next.value }); f.reset(); f.hidden = true; toast("🔑 Password changed. Other devices were signed out."); }
+    catch (ex) { err.textContent = ex.message; }
+    btn.disabled = false;
+    return;
+  }
   if (!e.target.matches("[data-form]")) return;
   e.preventDefault();
   const f = e.target, btn = f.querySelector("button[type=submit]"), err = f.querySelector("[data-err]");
   btn.disabled = true; err.textContent = "";
   try {
     const data = await api(view === "signup" ? "/api/signup" : "/api/login", { username: f.username.value.trim(), password: f.password.value });
-    state.user = data.user; state.best = data.best || {};
+    state.user = data.user; state.best = data.best || {}; state.badges = [];
+    try { state.badges = (await api("/api/me")).badges || []; } catch {}
+    syncBadges();
     emit(); render();
     toast(view === "signup" ? `🎉 Welcome to nyxar, ${data.user.username}!` : `👋 Welcome back, ${data.user.username}`);
   } catch (ex) { err.textContent = ex.message; btn.disabled = false; }
