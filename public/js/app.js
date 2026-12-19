@@ -29,7 +29,9 @@ window.logoFail = function (img) {
   img.replaceWith(span);
 };
 const isExternal = g => /^https?:\/\//.test(g.url);
-const linkAttrs = g => `href="${esc(g.url)}"` + (isExternal(g) ? ` target="_blank" rel="noopener noreferrer"` : "");
+const hostedSlug = g => (g.url.match(/^\/games\/([\w-]+)\/$/) || [])[1];
+const playUrl = g => hostedSlug(g) ? `/play.html?g=${hostedSlug(g)}` : g.url;
+const linkAttrs = g => `href="${esc(playUrl(g))}"` + (isExternal(g) ? ` target="_blank" rel="noopener noreferrer"` : "");
 const BADGES = { hot: "🔥 Hot", new: "New", here: "▶ Plays here" };
 const grad = g => `linear-gradient(135deg, ${g.colors[0]}, ${g.colors[1]})`;
 
@@ -315,10 +317,29 @@ document.addEventListener("keydown", e => {
 });
 
 /* ---------- Scroll effects ---------- */
-addEventListener("scroll", () => {
+function spy() {
   $("header").classList.toggle("scrolled", scrollY > 10);
   $("toTop").classList.toggle("show", scrollY > 600);
-}, { passive: true });
+  const favVisible = !$("favSection").classList.contains("hidden");
+  const gamesTop = $("games").getBoundingClientRect().top;
+  const favTop = favVisible ? $("favSection").getBoundingClientRect().top : Infinity;
+  const at = gamesTop < 200 ? "games" : favTop < 200 ? "favorites" : "home";
+  document.querySelectorAll("[data-nav]").forEach(a => a.classList.toggle("active", a.dataset.nav === at));
+}
+addEventListener("scroll", spy, { passive: true });
+document.querySelectorAll("[data-nav]").forEach(a => a.addEventListener("click", e => {
+  e.preventDefault();
+  const to = a.dataset.nav;
+  if (to === "home") return scrollTo({ top: 0, behavior: "smooth" });
+  if (to === "favorites" && $("favSection").classList.contains("hidden")) return toast("⭐ Tap the star on a game to add favorites");
+  const el = to === "games" ? $("games") : $("favSection");
+  scrollTo({ top: el.getBoundingClientRect().top + scrollY - 80, behavior: "smooth" });
+}));
+$("tabRandom").onclick = randomGame;
+$("tabSettings").onclick = openPanel;
+
+/* ---------- Install as app ---------- */
+if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
 $("toTop").onclick = () => scrollTo({ top: 0, behavior: "smooth" });
 
 /* ---------- Starfield (with mouse parallax) ---------- */

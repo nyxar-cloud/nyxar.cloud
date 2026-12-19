@@ -15,6 +15,13 @@ const TYPES = {
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
+  ".mp3": "audio/mpeg",
+  ".ogg": "audio/ogg",
+  ".wav": "audio/wav",
+  ".m4a": "audio/mp4",
+  ".ttf": "font/ttf",
+  ".woff": "font/woff",
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -25,7 +32,10 @@ const TYPES = {
   ".txt": "text/plain; charset=utf-8",
   ".woff2": "font/woff2",
 };
-const COMPRESSIBLE = new Set([".html", ".css", ".js", ".json", ".svg", ".txt"]);
+const COMPRESSIBLE = new Set([".html", ".css", ".js", ".json", ".svg", ".txt", ".webmanifest"]);
+// Code files are re-checked on every visit so updates show up right away;
+// a 304 "not modified" answer keeps that fast.
+const ALWAYS_FRESH = new Set([".html", ".css", ".js", ".json", ".webmanifest"]);
 
 const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
@@ -43,9 +53,9 @@ async function findFile(urlPath) {
     if (s.isDirectory()) {
       const index = join(full, "index.html");
       const si = await stat(index);
-      return { path: index, size: si.size };
+      return { path: index, size: si.size, mtime: si.mtime };
     }
-    return { path: full, size: s.size };
+    return { path: full, size: s.size, mtime: s.mtime };
   } catch {
     return null;
   }
@@ -56,9 +66,14 @@ function send(req, res, file, status = 200) {
   const headers = {
     ...SECURITY_HEADERS,
     "Content-Type": TYPES[ext] || "application/octet-stream",
-    // HTML always fresh; other files cached for an hour
-    "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=3600",
+    "Cache-Control": ALWAYS_FRESH.has(ext) ? "no-cache" : "public, max-age=86400",
+    "Last-Modified": file.mtime.toUTCString(),
   };
+  const since = Date.parse(req.headers["if-modified-since"] || "");
+  if (status === 200 && since && Math.floor(file.mtime.getTime() / 1000) <= Math.floor(since / 1000)) {
+    res.writeHead(304, { "Cache-Control": headers["Cache-Control"], "Last-Modified": headers["Last-Modified"] });
+    return res.end();
+  }
   const gzip = COMPRESSIBLE.has(ext) && /\bgzip\b/.test(req.headers["accept-encoding"] || "");
   if (gzip) {
     headers["Content-Encoding"] = "gzip";
@@ -76,6 +91,12 @@ function send(req, res, file, status = 200) {
 const server = createServer(async (req, res) => {
   if (req.method !== "GET" && req.method !== "HEAD") {
     res.writeHead(405, { Allow: "GET, HEAD" }).end();
+    return;
+  }
+  // www.nyxar.cloud -> nyxar.cloud
+  const host = (req.headers.host || "").toLowerCase();
+  if (host.startsWith("www.")) {
+    res.writeHead(301, { Location: `https://${host.slice(4)}${req.url}` }).end();
     return;
   }
   if (req.url === "/health") {

@@ -23,6 +23,10 @@ public/
   logos/          put game logo images here
   games/          open-source games hosted on the site (each keeps its own license)
   games/credits.html  credits and licenses for the hosted games
+  play.html       game player for hosted games (/play.html?g=hextris)
+  sw.js           makes the site installable and work offline
+  manifest.webmanifest, icons/  app name and icons for "Add to Home Screen"
+  og.jpg          preview image shown when the link is shared
   404.html        "page not found" page
   favicon.svg     tab icon
 server.js         small web server (no packages needed)
