@@ -1,8 +1,8 @@
 // nyxar.cloud service worker: makes the site installable and lets
 // the home screen and games you've played open without internet.
 // Pages always try the network first so updates show up right away.
-const VERSION = "nyxar-v2";
-const CORE = ["/", "/index.html", "/play.html", "/css/style.css", "/js/app.js", "/js/games.js",
+const VERSION = "nyxar-v3";
+const CORE = ["/", "/index.html", "/play.html", "/leaderboard.html", "/pc/", "/css/style.css", "/js/app.js", "/js/games.js", "/js/account.js",
               "/favicon.svg", "/icons/icon-192.png", "/manifest.webmanifest", "/404.html"];
 
 self.addEventListener("install", e => {
@@ -19,6 +19,7 @@ self.addEventListener("fetch", e => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== location.origin) return; // leave other sites alone
+  if (url.pathname.startsWith("/api/")) return; // accounts and scores always come live from the server
 
   const isCode = req.mode === "navigate" || /\.(html|js|css|webmanifest)$/.test(url.pathname);
   if (isCode) {

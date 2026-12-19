@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#06050b">
+<title>Leaderboards · nyxar.cloud</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/icon-180.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+  :root { --bg: #06050b; --panel: rgba(255,255,255,.04); --panel-hover: rgba(255,255,255,.08); --border: rgba(255,255,255,.09);
+          --text: #eeedf7; --muted: #8c89a8; --accent: #8b5cf6; --accent2: #22d3ee; --ease: cubic-bezier(.2,.8,.2,1); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh;
+         -webkit-font-smoothing: antialiased;
+         background-image: radial-gradient(circle at 20% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 45%),
+                           radial-gradient(circle at 90% 100%, color-mix(in srgb, var(--accent2) 12%, transparent), transparent 45%); }
+  button { font-family: inherit; }
+  .bar { display: flex; align-items: center; gap: 12px; padding: 12px 18px; padding-top: max(12px, env(safe-area-inset-top));
+         border-bottom: 1px solid var(--border); background: rgba(6,5,11,.7); backdrop-filter: blur(16px); position: sticky; top: 0; z-index: 5; }
+  .icon-btn { height: 38px; min-width: 38px; padding: 0 12px; border-radius: 11px; border: 1px solid var(--border); background: var(--panel); color: var(--text);
+              display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; text-decoration: none; font-weight: 600; font-size: .88rem; transition: .2s; }
+  .icon-btn:hover { background: var(--panel-hover); }
+  .icon-btn svg { width: 18px; height: 18px; }
+  .bar .t { flex: 1; font-weight: 800; font-size: 1.1rem; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 18px 80px; }
+  h1 { font-size: 2.4rem; letter-spacing: -1.5px; }
+  .lead { color: var(--muted); margin: 6px 0 26px; }
+  .tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 20px; }
+  .tab { flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 8px 14px 8px 8px; border-radius: 999px; border: 1px solid var(--border);
+         background: var(--panel); color: var(--muted); cursor: pointer; font-weight: 600; font-size: .9rem; transition: .2s; }
+  .tab img, .tab .mono { width: 26px; height: 26px; border-radius: 8px; object-fit: cover; display: grid; place-items: center; font-size: .65rem; font-weight: 900; color: #fff; }
+  .tab.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .board { background: var(--panel); border: 1px solid var(--border); border-radius: 22px; overflow: hidden; }
+  .board-head { display: flex; justify-content: space-between; align-items: center; padding: 18px 20px; border-bottom: 1px solid var(--border); gap: 12px; flex-wrap: wrap; }
+  .board-head h2 { font-size: 1.15rem; }
+  .board-head small { color: var(--muted); }
+  .play { padding: 9px 16px; border-radius: 10px; background: #fff; color: #000; font-weight: 700; text-decoration: none; font-size: .88rem; }
+  .row { display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 10px; padding: 13px 20px; border-bottom: 1px solid rgba(255,255,255,.05); }
+  .row:last-child { border-bottom: 0; }
+  .row.me { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .rank { font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .rank.g1, .rank.g2, .rank.g3 { font-size: 1.3rem; }
+  .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .score { font-weight: 800; font-variant-numeric: tabular-nums; }
+  .empty { padding: 40px 20px; text-align: center; color: var(--muted); line-height: 1.6; }
+  .mine { margin-top: 16px; padding: 16px 20px; border-radius: 18px; border: 1px solid var(--border); background: var(--panel); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .mine b { font-variant-numeric: tabular-nums; }
+  .note { color: var(--muted); font-size: .8rem; margin-top: 18px; text-align: center; }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <a class="icon-btn" href="/" title="Back to nyxar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></a>
+    <div class="t">🏆 Leaderboards</div>
+    <button class="icon-btn" id="acctBtn">Sign in</button>
+  </div>
+  <main>
+    <h1>Leaderboards</h1>
+    <p class="lead">Top scores on nyxar. Sign in, play, and your best score shows up here.</p>
+    <div class="tabs" id="tabs"></div>
+    <div class="board" id="board"><div class="empty">Loading…</div></div>
+    <div id="mine"></div>
+    <p class="note">Only your best score per game counts. Updates every 30 seconds.</p>
+  </main>
+
+<script type="module">
+  import { games } from "/js/games.js";
+  import { account, api, GAME_NAMES } from "/js/account.js";
+
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const themes = [["#8b5cf6","#22d3ee"],["#ec4899","#f97316"],["#22c55e","#06b6d4"],["#3b82f6","#a855f7"],
+                  ["#ef4444","#f59e0b"],["#14b8a6","#84cc16"],["#f43f5e","#8b5cf6"],["#e5e7eb","#9ca3af"]];
+  try { const t = themes[JSON.parse(localStorage.getItem("nyxar_theme")) || 0] || themes[0];
+        document.documentElement.style.setProperty("--accent", t[0]); document.documentElement.style.setProperty("--accent2", t[1]); } catch {}
+
+  const slugs = Object.keys(GAME_NAMES);
+  const info = slug => games.find(g => g.url === `/games/${slug}/`) || { name: GAME_NAMES[slug], colors: ["#444", "#111"] };
+  let game = slugs.includes(new URLSearchParams(location.search).get("game")) ? new URLSearchParams(location.search).get("game") : slugs[0];
+
+  $("tabs").innerHTML = slugs.map(s => {
+    const g = info(s);
+    const icon = g.logo ? `<img src="${esc(g.logo)}" alt="">` : `<span class="mono" style="background:linear-gradient(135deg,${g.colors[0]},${g.colors[1]})">${esc(g.name.slice(0, 2).toUpperCase())}</span>`;
+    return `<button class="tab" data-g="${s}">${icon}${esc(g.name)}</button>`;
+  }).join("");
+  $("tabs").addEventListener("click", e => { const t = e.target.closest("[data-g]"); if (t) { game = t.dataset.g; history.replaceState(null, "", `?game=${game}`); load(); } });
+
+  async function load() {
+    document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.dataset.g === game));
+    const g = info(game);
+    let data;
+    try { data = await api(`/api/leaderboard?game=${encodeURIComponent(game)}&limit=50`); }
+    catch { $("board").innerHTML = `<div class="empty">Couldn't load the leaderboard. Try again in a bit.</div>`; return; }
+    const me = account.state.user ? account.state.user.username : null;
+    const medal = r => r === 1 ? "🥇" : r === 2 ? "🥈" : r === 3 ? "🥉" : `#${r}`;
+    $("board").innerHTML = `
+      <div class="board-head"><div><h2>${esc(g.name)}</h2><small>${data.players} player${data.players === 1 ? "" : "s"}</small></div>
+        <a class="play" href="/play.html?g=${game}">▶ Play</a></div>
+      ${data.accounts === false ? `<div class="empty">Leaderboards are coming soon 🚧</div>`
+        : data.entries.length ? data.entries.map(e => `
+        <div class="row ${e.username === me ? "me" : ""}"><span class="rank g${e.rank}">${medal(e.rank)}</span>
+          <span class="name">${esc(e.username)}</span><span class="score">${e.score.toLocaleString()}</span></div>`).join("")
+        : `<div class="empty">No scores yet. Be the first! 👑</div>`}`;
+    $("mine").innerHTML = data.me ? `<div class="mine"><span>Your best: <b>${data.me.score.toLocaleString()}</b></span><span>Rank <b>#${data.me.rank}</b> of ${data.players}</span></div>`
+      : account.state.enabled && !account.state.user ? `<div class="mine"><span>Sign in to get your score on the board.</span><button class="icon-btn" onclick="window.__openAcct()">Sign in</button></div>` : "";
+  }
+
+  window.__openAcct = () => account.open();
+  $("acctBtn").onclick = () => account.open();
+  account.onChange(s => {
+    $("acctBtn").textContent = s.user ? `👤 ${s.user.username}` : "Sign in";
+    $("acctBtn").style.display = s.enabled === false ? "none" : "";
+    load();
+  });
+  setInterval(() => { if (!document.hidden) load(); }, 30000);
+</script>
+</body>
+</html>

@@ -184,6 +184,7 @@ GameManager.prototype.move = function (direction) {
 
     if (!this.movesAvailable()) {
       this.over = true; // Game over!
+      /* nyxar: report score */ window.parent!==window&&window.parent.postMessage({type:"nyxar:score",score:this.score},location.origin);
     }
 
     this.actuate();

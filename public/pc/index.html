@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#06050b">
+<title>nyxar PC · nyxar.cloud</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/icon-180.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+  :root { --bg: #06050b; --panel: rgba(255,255,255,.04); --panel-hover: rgba(255,255,255,.08); --border: rgba(255,255,255,.09);
+          --text: #eeedf7; --muted: #8c89a8; --accent: #8b5cf6; --accent2: #22d3ee; --ease: cubic-bezier(.2,.8,.2,1); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text);
+         min-height: 100vh; -webkit-font-smoothing: antialiased;
+         background-image: radial-gradient(circle at 15% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 45%),
+                           radial-gradient(circle at 90% 100%, color-mix(in srgb, var(--accent2) 12%, transparent), transparent 45%); }
+  button, input { font-family: inherit; }
+  .bar { display: flex; align-items: center; gap: 12px; padding: 12px 18px; padding-top: max(12px, env(safe-area-inset-top));
+         border-bottom: 1px solid var(--border); background: rgba(6,5,11,.7); backdrop-filter: blur(16px); position: sticky; top: 0; z-index: 5; }
+  .icon-btn { height: 38px; min-width: 38px; padding: 0 12px; border-radius: 11px; border: 1px solid var(--border); background: var(--panel);
+              color: var(--text); display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer;
+              transition: .2s; text-decoration: none; font-size: .88rem; font-weight: 600; flex-shrink: 0; }
+  .icon-btn:hover { background: var(--panel-hover); border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
+  .icon-btn svg { width: 18px; height: 18px; }
+  .title { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.1rem; flex: 1; min-width: 0; }
+  .title .mark { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: linear-gradient(135deg, var(--accent), var(--accent2)); }
+  .title .mark svg { width: 18px; height: 18px; }
+  .title small { color: var(--muted); font-weight: 500; font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tools { display: flex; gap: 8px; }
+  .hidden { display: none !important; }
+
+  /* OS picker */
+  main { max-width: 1000px; margin: 0 auto; padding: 50px 22px 80px; }
+  h1 { font-size: 2.4rem; letter-spacing: -1.5px; }
+  .lead { color: var(--muted); margin: 8px 0 34px; line-height: 1.6; max-width: 640px; }
+  .os-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 18px; }
+  .os { text-align: left; background: var(--panel); border: 1px solid var(--border); border-radius: 22px; padding: 22px; color: var(--text);
+        cursor: pointer; transition: transform .25s var(--ease), border-color .25s, box-shadow .25s; display: flex; flex-direction: column; gap: 12px; }
+  .os:hover { transform: translateY(-5px); border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+              box-shadow: 0 16px 44px color-mix(in srgb, var(--accent) 20%, transparent); }
+  .os .ic { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; font-size: 1.7rem; }
+  .os h2 { font-size: 1.15rem; }
+  .os p { color: var(--muted); font-size: .9rem; line-height: 1.5; flex: 1; }
+  .os .meta { display: flex; gap: 6px; flex-wrap: wrap; }
+  .os .meta span { font-size: .72rem; font-weight: 600; color: var(--muted); padding: 4px 9px; border-radius: 99px; border: 1px solid var(--border); }
+  .note { margin-top: 30px; color: var(--muted); font-size: .85rem; line-height: 1.6; }
+  .note a { color: #a78bfa; }
+
+  /* Running PC */
+  #machine { display: flex; flex-direction: column; align-items: center; padding: 22px 12px 40px; gap: 14px; }
+  .monitor { position: relative; background: #000; border-radius: 14px; padding: 10px; border: 1px solid var(--border);
+             box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 0 6px #14121e; max-width: 100%; overflow: auto; }
+  #screen { position: relative; line-height: 0; }
+  #screen > div { white-space: pre; font: 14px monospace; line-height: 14px; color: #ddd; }
+  #screen canvas { display: block; image-rendering: pixelated; max-width: 100%; }
+  .boot { position: absolute; inset: 0; display: grid; place-items: center; background: #000; border-radius: 14px; color: var(--muted); font-size: .9rem; z-index: 2; }
+  .boot-inner { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .boot-bar { width: 180px; height: 3px; border-radius: 9px; background: #222; overflow: hidden; }
+  .boot-bar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .3s; }
+  .typebox { display: flex; gap: 8px; width: min(720px, 100%); }
+  .typebox input { flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--border); color: var(--text); padding: 11px 14px;
+                   border-radius: 11px; font-size: .95rem; outline: none; }
+  .typebox input:focus { border-color: var(--accent); }
+  .hint { color: var(--muted); font-size: .82rem; text-align: center; max-width: 720px; line-height: 1.5; }
+  #toast { position: fixed; bottom: 24px; left: 50%; transform: translate(-50%, 20px); opacity: 0; z-index: 9; pointer-events: none;
+           background: rgba(20,18,32,.95); border: 1px solid var(--border); padding: 11px 18px; border-radius: 12px; font-size: .9rem; transition: .3s var(--ease); }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  @media (max-width: 600px) { .hide-sm { display: none; } h1 { font-size: 1.9rem; } }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <a class="icon-btn" href="/" title="Back to nyxar" id="backBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+    </a>
+    <div class="title">
+      <div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div>
+      <div style="min-width:0;display:flex;flex-direction:column"><span>nyxar PC</span><small id="osName">Pick an operating system</small></div>
+    </div>
+    <div class="tools hidden" id="tools">
+      <button class="icon-btn hide-sm" id="cad" title="Send Ctrl+Alt+Delete">Ctrl+Alt+Del</button>
+      <button class="icon-btn" id="restart" title="Restart">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+      </button>
+      <button class="icon-btn" id="full" title="Fullscreen">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+      </button>
+      <button class="icon-btn" id="power" title="Turn off">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <main id="picker">
+    <h1>nyxar PC 🖥️</h1>
+    <p class="lead">A real computer that runs inside your browser. Pick an operating system to boot it up. Everything runs on your device, resets when you turn it off, and has no internet connection.</p>
+    <div class="os-grid" id="osGrid"></div>
+    <p class="note">
+      Powered by <a href="https://github.com/copy/v86" target="_blank" rel="noopener">v86</a> (BSD-2 license), an x86 PC emulator.
+      Operating systems: Linux (Buildroot, GPL), <a href="https://www.freedos.org" target="_blank" rel="noopener">FreeDOS</a> (GPL) and
+      <a href="https://kolibrios.org" target="_blank" rel="noopener">KolibriOS</a> (GPL). Source code for each is available at those links.
+      Windows and macOS aren't included because they're paid software.
+    </p>
+  </main>
+
+  <section id="machine" class="hidden">
+    <div class="monitor" id="monitor">
+      <div class="boot" id="boot"><div class="boot-inner"><div id="bootText">Powering on…</div><div class="boot-bar"><i id="bootBar"></i></div></div></div>
+      <div id="screen"><div></div><canvas></canvas></div>
+    </div>
+    <form class="typebox" id="typebox" autocomplete="off">
+      <input id="typeInput" placeholder="Type here and press Enter to send it to the PC" autocapitalize="off" spellcheck="false">
+      <button class="icon-btn" type="submit">Send ⏎</button>
+    </form>
+    <p class="hint" id="hint">Click the screen to type directly. On a phone, use the box above.</p>
+  </section>
+  <div id="toast"></div>
+
+<script src="/pc/build/libv86.js"></script>
+<script>
+  const OSES = [
+    { id: "linux", name: "Linux", icon: "🐧", colors: ["#f59e0b", "#1f2937"], mem: 128,
+      desc: "A tiny real Linux. Boots to a command line in a few seconds. Try ls, cd, vi, top or uname -a.",
+      tags: ["Command line", "7 MB"], media: { cdrom: { url: "/pc/images/linux4.iso", size: 7712768 } },
+      hint: "When it finishes booting you're logged in as root. Try typing: ls /  ·  uname -a  ·  top (press q to quit)" },
+    { id: "kolibri", name: "KolibriOS", icon: "🪶", colors: ["#3b82f6", "#1e1b4b"], mem: 128,
+      desc: "A full desktop with windows, a file manager, paint, games and more, all on a single floppy disk.",
+      tags: ["Desktop", "Mouse", "1.4 MB"], media: { fda: { url: "/pc/images/kolibri.img", size: 1474560 } },
+      hint: "Click the screen to use the mouse. Press Enter at the first boot screen. Check the menu in the bottom-left for apps and games." },
+    { id: "freedos", name: "FreeDOS", icon: "💾", colors: ["#16a34a", "#064e3b"], mem: 32,
+      desc: "A free DOS like old-school 90s PCs. Classic C:\\> prompt with built-in tools.",
+      tags: ["Retro", "Command line", "720 KB"], media: { fda: { url: "/pc/images/freedos722.img", size: 737280 } },
+      hint: "Try typing: dir  ·  ver  ·  help  ·  edit" },
+  ];
+
+  const $ = id => document.getElementById(id);
+  const themes = [["#8b5cf6","#22d3ee"],["#ec4899","#f97316"],["#22c55e","#06b6d4"],["#3b82f6","#a855f7"],
+                  ["#ef4444","#f59e0b"],["#14b8a6","#84cc16"],["#f43f5e","#8b5cf6"],["#e5e7eb","#9ca3af"]];
+  try { const t = themes[JSON.parse(localStorage.getItem("nyxar_theme")) || 0] || themes[0];
+        document.documentElement.style.setProperty("--accent", t[0]); document.documentElement.style.setProperty("--accent2", t[1]); } catch {}
+
+  $("osGrid").innerHTML = OSES.map(o => `
+    <button class="os" data-os="${o.id}">
+      <div class="ic" style="background:linear-gradient(135deg, ${o.colors[0]}, ${o.colors[1]})">${o.icon}</div>
+      <h2>${o.name}</h2><p>${o.desc}</p>
+      <div class="meta">${o.tags.map(t => `<span>${t}</span>`).join("")}</div>
+    </button>`).join("");
+
+  let emulator = null, current = null;
+
+  function boot(os) {
+    current = os;
+    $("picker").classList.add("hidden");
+    $("machine").classList.remove("hidden");
+    $("tools").classList.remove("hidden");
+    $("osName").textContent = `Running ${os.name}`;
+    $("hint").textContent = os.hint;
+    $("boot").classList.remove("hidden");
+    $("bootText").textContent = `Starting ${os.name}…`;
+    $("bootBar").style.width = "0%";
+    history.replaceState(null, "", `#${os.id}`);
+
+    emulator = new V86({
+      wasm_path: "/pc/build/v86.wasm",
+      memory_size: os.mem * 1024 * 1024,
+      vga_memory_size: 8 * 1024 * 1024,
+      screen_container: $("screen"),
+      bios: { url: "/pc/bios/seabios.bin" },
+      vga_bios: { url: "/pc/bios/vgabios.bin" },
+      ...os.media,
+      autostart: true,
+      disable_speaker: false,
+      // no network_relay_url: the PC has no internet on purpose
+    });
+    emulator.add_listener("download-progress", e => {
+      if (e.total) $("bootBar").style.width = Math.round(100 * e.loaded / e.total) + "%";
+    });
+    emulator.add_listener("emulator-ready", () => { $("bootBar").style.width = "100%"; });
+    emulator.add_listener("emulator-started", () => setTimeout(() => $("boot").classList.add("hidden"), 400));
+  }
+
+  async function powerOff() {
+    if (emulator) { try { await emulator.destroy(); } catch {} emulator = null; }
+    const screen = $("screen"); screen.innerHTML = "<div></div><canvas></canvas>";
+    $("machine").classList.add("hidden");
+    $("tools").classList.add("hidden");
+    $("picker").classList.remove("hidden");
+    $("osName").textContent = "Pick an operating system";
+    history.replaceState(null, "", location.pathname);
+  }
+
+  $("osGrid").addEventListener("click", e => {
+    const b = e.target.closest("[data-os]"); if (b) boot(OSES.find(o => o.id === b.dataset.os));
+  });
+  $("power").onclick = () => { powerOff(); toast("PC turned off"); };
+  $("restart").onclick = async () => { const os = current; await powerOff(); boot(os); toast("🔄 Restarting…"); };
+  $("cad").onclick = () => { emulator && emulator.keyboard_send_scancodes([0x1D, 0x38, 0x53, 0x53 | 0x80, 0x38 | 0x80, 0x1D | 0x80]); };
+  $("full").onclick = () => {
+    const m = $("monitor");
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (m.requestFullscreen) m.requestFullscreen().catch(() => toast("Fullscreen isn't available here"));
+    else toast("Fullscreen isn't available on this device");
+  };
+  $("typebox").addEventListener("submit", e => {
+    e.preventDefault();
+    if (!emulator) return;
+    emulator.keyboard_send_text($("typeInput").value + "\n");
+    $("typeInput").value = "";
+  });
+  $("screen").addEventListener("click", () => { if (emulator && current.id === "kolibri") emulator.lock_mouse(); });
+
+  let tt;
+  function toast(msg) { $("toast").textContent = msg; $("toast").classList.add("show"); clearTimeout(tt); tt = setTimeout(() => $("toast").classList.remove("show"), 2000); }
+
+  // Open straight into an OS with /pc/#linux
+  const start = OSES.find(o => "#" + o.id === location.hash);
+  if (start) boot(start);
+</script>
+</body>
+</html>

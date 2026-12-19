@@ -1,0 +1,185 @@
+// Shared account code: sign in / sign up / account sheet, used on every page.
+// Usage: import { account } from "/js/account.js"; account.open(); account.onChange(fn);
+
+const GAME_NAMES = { "2048": "2048", "hextris": "Hextris", "clumsy-bird": "Clumsy Bird", "radius-raid": "Radius Raid", "breakout": "Breakout" };
+export { GAME_NAMES };
+
+const css = `
+.acct-overlay { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.6); backdrop-filter: blur(6px);
+  display: grid; place-items: center; padding: 18px; opacity: 0; pointer-events: none; transition: opacity .25s; }
+.acct-overlay.open { opacity: 1; pointer-events: auto; }
+.acct { width: min(400px, 100%); max-height: 92vh; overflow-y: auto; background: #0e0c18; border: 1px solid rgba(255,255,255,.1);
+  border-radius: 24px; padding: 26px; color: #eeedf7; box-shadow: 0 30px 90px rgba(0,0,0,.6);
+  transform: translateY(14px) scale(.98); transition: transform .3s cubic-bezier(.2,.8,.2,1); font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.acct-overlay.open .acct { transform: none; }
+.acct-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+.acct-head h2 { font-size: 1.35rem; letter-spacing: -.5px; }
+.acct-x { width: 34px; height: 34px; border-radius: 10px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.04); color: #eeedf7; cursor: pointer; font-size: 1rem; }
+.acct-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 13px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); margin-bottom: 18px; }
+.acct-tabs button { padding: 9px; border-radius: 10px; border: 0; background: none; color: #8c89a8; font-weight: 600; cursor: pointer; font-family: inherit; font-size: .92rem; }
+.acct-tabs button.on { background: rgba(255,255,255,.09); color: #eeedf7; }
+.acct label { display: block; font-size: .78rem; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: #8c89a8; margin: 14px 0 7px; }
+.acct input { width: 100%; padding: 12px 14px; border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.1); color: #eeedf7; font-size: 1rem; outline: none; font-family: inherit; }
+.acct input:focus { border-color: var(--accent, #8b5cf6); }
+.acct .small { font-size: .8rem; color: #8c89a8; margin-top: 7px; line-height: 1.5; }
+.acct .err { color: #fca5a5; font-size: .88rem; margin-top: 12px; min-height: 1.2em; }
+.acct .primary { width: 100%; margin-top: 16px; padding: 13px; border-radius: 12px; border: 0; cursor: pointer; font-weight: 700; font-size: 1rem; font-family: inherit;
+  background: linear-gradient(135deg, var(--accent, #8b5cf6), var(--accent2, #22d3ee)); color: #fff; }
+.acct .primary:disabled { opacity: .6; cursor: default; }
+.acct .ghost { width: 100%; margin-top: 10px; padding: 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.04); color: #eeedf7; cursor: pointer; font-weight: 600; font-family: inherit; font-size: .92rem; text-align: center; text-decoration: none; display: block; }
+.acct .danger { color: #fca5a5; border-color: rgba(239,68,68,.3); background: rgba(239,68,68,.06); }
+.acct .who { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+.acct .avatar { width: 56px; height: 56px; border-radius: 18px; display: grid; place-items: center; font-weight: 900; font-size: 1.3rem; color: #fff;
+  background: linear-gradient(135deg, var(--accent, #8b5cf6), var(--accent2, #22d3ee)); flex-shrink: 0; }
+.acct .who b { font-size: 1.15rem; display: block; }
+.acct .who span { color: #8c89a8; font-size: .85rem; }
+.acct .bests { display: grid; gap: 8px; }
+.acct .best { display: flex; justify-content: space-between; padding: 11px 14px; border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.07); font-size: .92rem; }
+.acct .best b { font-variant-numeric: tabular-nums; }
+.acct .none { color: #8c89a8; font-size: .9rem; padding: 6px 0; }
+.acct h3 { font-size: .78rem; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: #8c89a8; margin: 18px 0 10px; }
+.acct .off { text-align: center; color: #8c89a8; line-height: 1.6; padding: 10px 0; }
+`;
+
+const state = { user: null, best: {}, enabled: null, loaded: false };
+const listeners = new Set();
+let overlay, view = "login";
+
+export async function api(path, body) {
+  const opts = body === undefined ? { credentials: "same-origin" }
+    : { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const res = await fetch(path, opts);
+  let data = {};
+  try { data = await res.json(); } catch {}
+  if (!res.ok) throw Object.assign(new Error(data.error || "Something went wrong."), { status: res.status });
+  return data;
+}
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = n => Number(n).toLocaleString();
+function emit() { for (const fn of listeners) { try { fn(state); } catch {} } }
+
+async function load() {
+  try {
+    const s = await api("/api/status");
+    state.enabled = s.accounts;
+    if (s.accounts) {
+      const me = await api("/api/me");
+      state.user = me.user; state.best = me.best || {};
+    }
+  } catch { state.enabled = false; }
+  state.loaded = true;
+  emit();
+}
+
+function ensureDom() {
+  if (overlay) return;
+  const style = document.createElement("style"); style.textContent = css; document.head.appendChild(style);
+  overlay = document.createElement("div");
+  overlay.className = "acct-overlay";
+  overlay.innerHTML = `<div class="acct" role="dialog" aria-modal="true" aria-label="Account"></div>`;
+  overlay.addEventListener("click", e => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && overlay.classList.contains("open")) close(); });
+  document.body.appendChild(overlay);
+}
+
+function render() {
+  const box = overlay.querySelector(".acct");
+  const head = title => `<div class="acct-head"><h2>${title}</h2><button class="acct-x" data-close aria-label="Close">✕</button></div>`;
+
+  if (state.enabled === false) {
+    box.innerHTML = head("Accounts") + `<p class="off">Accounts are coming soon 🚧<br>Your favorites and settings are still saved on this device.</p>`;
+  } else if (state.user) {
+    const rows = Object.entries(state.best);
+    box.innerHTML = head("Your account") + `
+      <div class="who"><div class="avatar">${esc(state.user.username.slice(0, 2).toUpperCase())}</div>
+        <div><b>${esc(state.user.username)}</b><span>Joined ${new Date(state.user.since).toLocaleDateString([], { month: "long", year: "numeric" })}</span></div></div>
+      <h3>Your best scores</h3>
+      <div class="bests">${rows.length ? rows.map(([g, s]) => `<div class="best"><span>${esc(GAME_NAMES[g] || g)}</span><b>${fmt(s)}</b></div>`).join("")
+        : `<div class="none">No scores yet. Play 2048, Hextris, Clumsy Bird, Radius Raid or Breakout to get on the leaderboards.</div>`}</div>
+      <a class="ghost" href="/leaderboard.html" style="margin-top:16px">🏆 View leaderboards</a>
+      <button class="ghost" data-act="settings" ${window.__nyxarOpenSettings ? "" : "hidden"}>⚙️ Settings</button>
+      <button class="ghost" data-act="logout">Sign out</button>
+      <button class="ghost danger" data-act="delete">Delete account</button>`;
+  } else {
+    const signup = view === "signup";
+    box.innerHTML = head(signup ? "Create an account" : "Welcome back") + `
+      <div class="acct-tabs"><button data-view="login" class="${signup ? "" : "on"}">Sign in</button><button data-view="signup" class="${signup ? "on" : ""}">Create account</button></div>
+      <form data-form>
+        <label for="acct-user">Username</label>
+        <input id="acct-user" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="16" required>
+        ${signup ? `<p class="small">3–16 letters, numbers or _. This shows on leaderboards, so don't use your real name.</p>` : ""}
+        <label for="acct-pass">Password</label>
+        <input id="acct-pass" name="password" type="password" autocomplete="${signup ? "new-password" : "current-password"}" maxlength="128" required>
+        ${signup ? `<p class="small">At least 6 characters. There's no email, so write it down. We can't reset it.</p>` : ""}
+        <div class="err" data-err></div>
+        <button class="primary" type="submit">${signup ? "Create account" : "Sign in"}</button>
+      </form>
+      <p class="small" style="text-align:center;margin-top:14px">Accounts save your scores to the leaderboards. No email or personal info needed.</p>`;
+    setTimeout(() => box.querySelector("#acct-user")?.focus(), 50);
+  }
+}
+
+async function onClick(e) {
+  const t = e.target.closest("[data-close],[data-view],[data-act]");
+  if (!t) return;
+  if (t.dataset.close !== undefined) return close();
+  if (t.dataset.view) { view = t.dataset.view; return render(); }
+  const act = t.dataset.act;
+  if (act === "settings") { close(); window.__nyxarOpenSettings && window.__nyxarOpenSettings(); }
+  if (act === "logout") { try { await api("/api/logout", {}); } catch {} state.user = null; state.best = {}; view = "login"; render(); emit(); toast("Signed out"); }
+  if (act === "delete") {
+    const pw = prompt("This deletes your account and all your scores for good.\n\nType your password to confirm:");
+    if (!pw) return;
+    try { await api("/api/delete-account", { password: pw }); state.user = null; state.best = {}; view = "login"; render(); emit(); toast("Account deleted"); }
+    catch (err) { alert(err.message); }
+  }
+}
+
+async function onSubmit(e) {
+  if (!e.target.matches("[data-form]")) return;
+  e.preventDefault();
+  const f = e.target, btn = f.querySelector("button[type=submit]"), err = f.querySelector("[data-err]");
+  btn.disabled = true; err.textContent = "";
+  try {
+    const data = await api(view === "signup" ? "/api/signup" : "/api/login", { username: f.username.value.trim(), password: f.password.value });
+    state.user = data.user; state.best = data.best || {};
+    emit(); render();
+    toast(view === "signup" ? `🎉 Welcome to nyxar, ${data.user.username}!` : `👋 Welcome back, ${data.user.username}`);
+  } catch (ex) { err.textContent = ex.message; btn.disabled = false; }
+}
+
+function toast(msg) {
+  if (window.__nyxarToast) return window.__nyxarToast(msg);
+  let t = document.getElementById("acct-toast");
+  if (!t) {
+    t = document.createElement("div"); t.id = "acct-toast";
+    t.style.cssText = "position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:70;background:rgba(20,18,32,.96);border:1px solid rgba(255,255,255,.1);padding:11px 18px;border-radius:12px;font:500 .9rem system-ui,sans-serif;color:#eeedf7;transition:opacity .3s;pointer-events:none";
+    document.body.appendChild(t);
+  }
+  t.textContent = msg; t.style.opacity = "1"; clearTimeout(t._h); t._h = setTimeout(() => t.style.opacity = "0", 2200);
+}
+
+function open(which) {
+  ensureDom();
+  if (which) view = which;
+  render();
+  overlay.classList.add("open");
+  if (!overlay._wired) { overlay.addEventListener("click", onClick); overlay.addEventListener("submit", onSubmit); overlay._wired = true; }
+}
+function close() { overlay && overlay.classList.remove("open"); }
+
+// Send a score; returns the server's answer or null when not signed in / off
+async function submitScore(game, score) {
+  if (!state.loaded) await ready;
+  if (!state.enabled || !state.user) return null;
+  const r = await api("/api/scores", { game, score });
+  state.best[game] = r.best; emit();
+  return r;
+}
+
+const ready = load();
+export const account = {
+  state, ready, open, close, submitScore, toast,
+  onChange(fn) { listeners.add(fn); if (state.loaded) fn(state); return () => listeners.delete(fn); },
+};

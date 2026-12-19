@@ -344,8 +344,31 @@ document.querySelectorAll("[data-nav]").forEach(a => a.addEventListener("click",
   const el = to === "games" ? $("games") : $("favSection");
   scrollTo({ top: el.getBoundingClientRect().top + scrollY - 80, behavior: "smooth" });
 }));
-$("tabRandom").onclick = randomGame;
-$("tabSettings").onclick = openPanel;
+
+/* ---------- Accounts ---------- */
+window.__nyxarOpenSettings = openPanel;
+window.__nyxarToast = toast;
+import("/js/account.js").then(({ account }) => {
+  const open = () => account.open();
+  $("acctBtn").onclick = open;
+  $("tabMe").onclick = () => account.state.enabled === false ? openPanel() : open();
+  account.onChange(s => {
+    const u = s.user;
+    $("acctBtn").classList.toggle("hidden", s.enabled === false);
+    $("acctName").textContent = u ? u.username : "Sign in";
+    $("tabMeLabel").textContent = u ? u.username : "Me";
+    if (u) $("acctAv").textContent = u.username.slice(0, 2).toUpperCase();
+    else $("acctAv").innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>`;
+    $("acctAv").classList.toggle("in", !!u);
+    const n = Object.keys(s.best || {}).length;
+    $("exBoards").textContent = u ? (n ? `You're on ${n} leaderboard${n === 1 ? "" : "s"}. See where you rank.` : "Play a scored game to get on the board.") : "Sign in and compete for the top score in 5 games.";
+  });
+});
+$("exCloud").onclick = () => {
+  const chip = [...document.querySelectorAll(".chip")].find(c => c.dataset.cat === "Cloud Gaming");
+  if (chip) chip.click();
+  scrollTo({ top: $("games").getBoundingClientRect().top + scrollY - 80, behavior: "smooth" });
+};
 
 /* ---------- Install as app ---------- */
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));

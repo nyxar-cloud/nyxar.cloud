@@ -27,9 +27,13 @@ public/
   sw.js           makes the site installable and work offline
   manifest.webmanifest, icons/  app name and icons for "Add to Home Screen"
   og.jpg          preview image shown when the link is shared
+  leaderboard.html  leaderboards
+  pc/             nyxar PC (v86 emulator + Linux, KolibriOS, FreeDOS)
+  js/account.js   sign in / sign up / account screens
   404.html        "page not found" page
   favicon.svg     tab icon
-server.js         small web server (no packages needed)
+server.js         web server
+api.js            accounts + leaderboards API (Postgres)
 ```
 
 ## Adding games
@@ -55,3 +59,15 @@ Open `public/js/games.js` and add a line like this:
 5. To use your own domain (`nyxar.cloud`), click **Custom Domain** there and add the DNS record Railway shows you at your domain registrar.
 
 The server has a `/health` route, which you can set as the health check path in Railway's settings.
+
+## Accounts and leaderboards
+
+Accounts need a Postgres database. On Railway: in your project click **+ New → Database → PostgreSQL**,
+then open the nyxar service → **Variables** → **+ New Variable → Add Reference** and pick `DATABASE_URL`
+from the Postgres service. Railway redeploys and accounts turn on. Without a database, the site works
+normally and shows "Accounts are coming soon".
+
+Locally, `npm start` without `DATABASE_URL` uses a temporary in-memory store for testing.
+
+Games report scores by sending `{ type: "nyxar:score", score }` to the player page with `postMessage`.
+Scores can be faked by someone who knows how, so treat leaderboards as just-for-fun.

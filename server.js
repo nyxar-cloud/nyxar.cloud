@@ -6,6 +6,7 @@ import { stat } from "node:fs/promises";
 import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createGzip } from "node:zlib";
+import { createApi } from "./api.js";
 
 const PORT = process.env.PORT || 3000;
 const ROOT = resolve(fileURLToPath(new URL("./public", import.meta.url)));
@@ -16,6 +17,10 @@ const TYPES = {
   ".js": "text/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".webmanifest": "application/manifest+json; charset=utf-8",
+  ".wasm": "application/wasm",
+  ".iso": "application/octet-stream",
+  ".img": "application/octet-stream",
+  ".bin": "application/octet-stream",
   ".mp3": "audio/mpeg",
   ".ogg": "audio/ogg",
   ".wav": "audio/wav",
@@ -88,15 +93,18 @@ function send(req, res, file, status = 200) {
   (gzip ? stream.pipe(createGzip()) : stream).pipe(res);
 }
 
+const handleApi = await createApi();
+
 const server = createServer(async (req, res) => {
-  if (req.method !== "GET" && req.method !== "HEAD") {
-    res.writeHead(405, { Allow: "GET, HEAD" }).end();
-    return;
-  }
   // www.nyxar.cloud -> nyxar.cloud
   const host = (req.headers.host || "").toLowerCase();
   if (host.startsWith("www.")) {
     res.writeHead(301, { Location: `https://${host.slice(4)}${req.url}` }).end();
+    return;
+  }
+  if (req.url.startsWith("/api/") && await handleApi(req, res)) return;
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    res.writeHead(405, { Allow: "GET, HEAD" }).end();
     return;
   }
   if (req.url === "/health") {

@@ -157,6 +157,7 @@ Breakout = {
 
   onlose: function() {
     this.playSound('gameover');
+    /* nyxar: report score */ window.parent!==window&&window.parent.postMessage({type:"nyxar:score",score:this.score.score},location.origin);
   },
 
   onleavegame: function() {

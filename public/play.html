@@ -26,6 +26,13 @@
   .icon-btn:active { transform: scale(.94); }
   .icon-btn svg { width: 18px; height: 18px; }
   .icon-btn.on { color: #facc15; }
+  .hidden { display: none !important; }
+  .scorepop { position: absolute; top: 16px; left: 50%; transform: translate(-50%, -20px); opacity: 0; z-index: 4; transition: .4s var(--ease);
+              display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 16px; background: rgba(20,18,32,.96);
+              border: 1px solid var(--border); box-shadow: 0 16px 50px rgba(0,0,0,.5); font-size: .92rem; white-space: nowrap; }
+  .scorepop.show { opacity: 1; transform: translate(-50%, 0); }
+  .scorepop b { font-variant-numeric: tabular-nums; }
+  .scorepop button, .scorepop a { padding: 7px 12px; border-radius: 9px; border: 0; background: #fff; color: #000; font-weight: 700; cursor: pointer; text-decoration: none; font-size: .82rem; font-family: inherit; }
   .game { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
   .game-icon { width: 38px; height: 38px; border-radius: 11px; overflow: hidden; display: grid; place-items: center;
                flex-shrink: 0; font-weight: 900; font-size: .85rem; color: #fff; }
@@ -76,6 +83,9 @@
     </div>
     <div class="actions">
       <button class="icon-btn" id="fav" title="Favorite"></button>
+      <a class="icon-btn hidden" id="trophy" title="Leaderboard">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>
+      </a>
       <button class="icon-btn" id="restart" title="Restart game">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
       </button>
@@ -95,6 +105,7 @@
 
 <script type="module">
   import { games } from "/js/games.js";
+  import { account, GAME_NAMES } from "/js/account.js";
 
   const $ = id => document.getElementById(id);
   const store = {
@@ -145,6 +156,41 @@
     frame.addEventListener("load", () => { setTimeout(() => $("loader").classList.add("hide"), 300); frame.focus(); });
     $("stage").appendChild(frame);
 
+    // Leaderboard + scores (games that report a score when a round ends)
+    if (GAME_NAMES[slug]) {
+      $("trophy").classList.remove("hidden");
+      $("trophy").href = `/leaderboard.html?game=${slug}`;
+      const pop = document.createElement("div"); pop.className = "scorepop"; $("stage").appendChild(pop);
+      let popTimer;
+      const showPop = (html, ms = 5000) => { pop.innerHTML = html; pop.classList.add("show"); clearTimeout(popTimer); popTimer = setTimeout(() => pop.classList.remove("show"), ms); };
+      window.addEventListener("message", async e => {
+        if (e.source !== frame.contentWindow || e.origin !== location.origin) return;
+        if (!e.data || e.data.type !== "nyxar:score") return;
+        const score = Math.floor(Number(e.data.score));
+        if (!Number.isFinite(score) || score <= 0) return;
+        await account.ready;
+        if (!account.state.enabled) return;
+        if (!account.state.user) {
+          showPop(`Score <b>${score.toLocaleString()}</b> · Sign in to save it <button id="popSignin">Sign in</button>`, 8000);
+          pop.querySelector("#popSignin").onclick = () => { pending = score; account.open("signup"); };
+          return;
+        }
+        send(score);
+      });
+      let pending = null;
+      async function send(score) {
+        try {
+          const r = await account.submitScore(slug, score);
+          if (!r) return;
+          showPop(r.newBest
+            ? `🏆 New best: <b>${r.best.toLocaleString()}</b> · Rank #${r.rank} <a href="/leaderboard.html?game=${slug}">Board</a>`
+            : `Score <b>${score.toLocaleString()}</b> · Your best is ${r.best.toLocaleString()} <a href="/leaderboard.html?game=${slug}">Board</a>`);
+        } catch (err) { toast(err.message); }
+      }
+      // If they signed in after a round, save that round's score
+      account.onChange(s => { if (s.user && pending !== null) { const p = pending; pending = null; send(p); } });
+    }
+
     // Recent games
     const recent = store.get("recent", []);
     store.set("recent", [game.name, ...recent.filter(r => r !== game.name)].slice(0, 8));
@@ -188,6 +234,7 @@
     document.addEventListener("keydown", e => { if (e.key.toLowerCase() === "f" && document.activeElement === document.body) goFull(); });
   }
 
+  window.__nyxarToast = msg => toast(msg);
   let toastTimer;
   function toast(msg) {
     $("toast").textContent = msg;

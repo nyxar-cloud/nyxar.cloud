@@ -142,6 +142,7 @@ function hideText() {
 }
 
 function gameOverDisplay() {
+	/* nyxar: report score */ window.parent!==window&&window.parent.postMessage({type:"nyxar:score",score:(typeof score==="number"?score:0)},location.origin);
 	settings.ending_block=false;
 	Cookies.set("visited",true);
 	var c = document.getElementById("canvas");

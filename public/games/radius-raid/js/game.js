@@ -1356,6 +1356,7 @@ $.setupStates = function() {
 			if( $.gameoverTick < $.gameoverTickMax ){				
 				$.gameoverTick += $.dt;				
 			} else {
+				/* nyxar: report score */ window.parent!==window&&window.parent.postMessage({type:"nyxar:score",score:$.score},location.origin);
 				$.setState( 'gameover' );
 			}
 

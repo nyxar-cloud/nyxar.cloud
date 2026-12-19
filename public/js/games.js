@@ -41,6 +41,9 @@ export const games = [
   { name: "A Dark Room",       tag: "Text Adventure",   cat: "Adventure",   logo: "/games/a-dark-room/img/adr.png",                       colors: ["#404040", "#0a0a0a"], url: "/games/a-dark-room/", badge: "here" },
   { name: "Racer",             tag: "Retro Racing",     cat: "Racing",      logo: "",                                                      colors: ["#ef4444", "#7c3aed"], url: "/games/racer/",       badge: "here", keys: true },
 
+  // ---------- Apps ----------
+  { name: "nyxar PC",          tag: "Linux · KolibriOS · FreeDOS", cat: "Apps", logo: "/icons/icon-192.png", colors: ["#0ea5e9", "#1e1b4b"], url: "/pc/", badge: "new" },
+
   // ---------- Cloud gaming (official services) ----------
   { name: "Xbox Cloud Gaming", tag: "Fortnite free, more with Game Pass", cat: "Cloud Gaming", logo: "/logos/xbox-cloud.png", colors: ["#16a34a", "#052e16"], url: "https://www.xbox.com/en-US/play", badge: "cloud" },
   { name: "GeForce NOW",       tag: "Free tier available", cat: "Cloud Gaming", logo: "/logos/geforce-now.png", colors: ["#76b900", "#1a2e05"], url: "https://play.geforcenow.com", badge: "cloud" },
