@@ -224,6 +224,7 @@ select option { background: #12101d; }
              padding: 4px 9px; border-radius: 999px; text-transform: uppercase; }
 .tag-badge.hot { background: linear-gradient(90deg, #f97316, #ef4444); color: #fff; box-shadow: 0 4px 14px rgba(239,68,68,.45); }
 .tag-badge.here { background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #fff; box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 45%, transparent); }
+.tag-badge.cloud { background: linear-gradient(90deg, #0ea5e9, #6366f1); color: #fff; box-shadow: 0 4px 14px rgba(14,165,233,.45); }
 .tag-badge.new { background: linear-gradient(90deg, #22c55e, #14b8a6); color: #fff; box-shadow: 0 4px 14px rgba(34,197,94,.45); }
 .info { padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .info h3 { font-size: .98rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -353,3 +354,9 @@ body.calm *, body.calm *::before, body.calm *::after { animation-duration: .001s
 
 /* keyboard focus */
 a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* stats line + keyboard hint */
+.stats { display: flex; justify-content: center; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+.stats span { font-size: .8rem; color: var(--muted); padding: 5px 12px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); }
+.stats b { color: var(--text); font-weight: 700; }
+.kb { display: inline-block; margin-right: 5px; font-size: .8rem; opacity: .8; }

@@ -32,7 +32,7 @@ const isExternal = g => /^https?:\/\//.test(g.url);
 const hostedSlug = g => (g.url.match(/^\/games\/([\w-]+)\/$/) || [])[1];
 const playUrl = g => hostedSlug(g) ? `/play.html?g=${hostedSlug(g)}` : g.url;
 const linkAttrs = g => `href="${esc(playUrl(g))}"` + (isExternal(g) ? ` target="_blank" rel="noopener noreferrer"` : "");
-const BADGES = { hot: "🔥 Hot", new: "New", here: "▶ Plays here" };
+const BADGES = { hot: "🔥 Hot", new: "New", here: "▶ Plays here", cloud: "☁ Cloud" };
 const grad = g => `linear-gradient(135deg, ${g.colors[0]}, ${g.colors[1]})`;
 
 /* ---------- State ---------- */
@@ -58,7 +58,7 @@ function cardHTML(g, i) {
         <div class="play-ov"><span>${playIcon}</span></div>
       </div>
       <div class="info">
-        <div style="min-width:0"><h3>${esc(g.name)}</h3><p>${esc(g.tag)}</p></div>
+        <div style="min-width:0"><h3>${esc(g.name)}</h3><p>${g.keys ? `<span class="kb" title="Needs a keyboard">⌨</span>` : ""}${esc(g.tag)}</p></div>
         <button class="fav ${on ? "on" : ""}" data-name="${esc(g.name)}" title="${on ? "Unfavorite" : "Favorite"}">${on ? starFill : starLine}</button>
       </div>
     </a>`;
@@ -203,16 +203,21 @@ function randomGame() {
 $("randomBtn").onclick = randomGame;
 
 /* ---------- Featured carousel ---------- */
-const feat = games.filter(g => g.featured);
+// Game of the day: a different hosted game each day, same for everyone
+const hosted = games.filter(g => hostedSlug(g));
+const dayNum = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000);
+const gotd = hosted.length ? hosted[dayNum % hosted.length] : null;
+const feat = [...(gotd ? [{ ...gotd, gotd: true }] : []), ...games.filter(g => g.featured && g !== gotd)];
+const blurb = g => g.featured || `${g.tag}. ${g.keys ? "Grab a keyboard and" : "Tap in and"} play it right here on nyxar.`;
 let slideIdx = 0, slideTimer;
 const arrowL = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>`;
 const arrowR = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>`;
 $("featured").innerHTML = feat.map((g, i) => `
   <div class="slide ${i === 0 ? "active" : ""}" style="background:linear-gradient(120deg, ${g.colors[0]}, ${g.colors[1]})">
     <div class="text">
-      <span class="badge">${g.badge === "here" ? "▶ Plays on nyxar" : "🔥 Featured"}</span>
+      <span class="badge">${g.gotd ? "📅 Game of the day" : g.badge === "here" ? "▶ Plays on nyxar" : g.badge === "cloud" ? "☁ Cloud gaming" : "🔥 Featured"}</span>
       <h2>${esc(g.name)}</h2>
-      <p>${esc(g.featured)}</p>
+      <p>${esc(blurb(g))}</p>
       <a class="play-btn" ${linkAttrs(g)} data-game="${esc(g.name)}">${playIcon} Play now</a>
     </div>
     <div class="big-logo">${logoHTML(g)}</div>
@@ -253,6 +258,10 @@ $("featured").addEventListener("touchend", e => {
   touchX = null;
 });
 autoplay();
+
+/* ---------- Stats line ---------- */
+const nHere = games.filter(g => g.badge === "here").length, nCloud = games.filter(g => g.badge === "cloud").length;
+$("stats").innerHTML = `<span><b>${games.length}</b> games</span><span><b>${nHere}</b> play here</span><span><b>${nCloud}</b> cloud</span>`;
 
 /* ---------- Clock & greeting ---------- */
 let use24 = store.get("clock24", false);
