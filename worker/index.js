@@ -59,6 +59,54 @@ function readCookie(req, name) {
 const sessionCookie = (url, token, maxAge) =>
   `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${url.protocol === "https:" ? "; Secure" : ""}`;
 const publicUser = u => ({ username: u.username, since: u.created_at });
+// What the signed-in player sees about their own email (never shown to anyone else)
+const maskEmail = e => { if (!e) return null; const [a, d] = e.split("@"); return `${a[0]}${"•".repeat(Math.min(6, Math.max(2, a.length - 1)))}@${d}`; };
+const privateUser = u => ({ ...publicUser(u), email: maskEmail(u.email), emailVerified: !!u.email_verified });
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
+const emailProblem = e => typeof e !== "string" || e.length > 254 || !EMAIL_RE.test(e.trim()) ? "That email doesn't look right." : null;
+
+// ---------- Email (Resend) ----------
+const mailOn = env => !!(env.RESEND_API_KEY || env.MAIL_DEV === "1");
+async function sendMail(env, to, subject, lines) {
+  const text = lines.join("\n\n");
+  if (!env.RESEND_API_KEY && env.MAIL_DEV === "1") { console.log(`[dev mail] to ${to}: ${subject}\n${text}`); return; }
+  const html = `<div style="font-family:system-ui,sans-serif;max-width:460px;margin:auto;padding:24px;color:#111">
+    <h2 style="margin:0 0 16px">nyxar<span style="color:#8b5cf6">.cloud</span></h2>
+    ${lines.map(l => /^\d{6}$/.test(l) ? `<p style="font-size:32px;font-weight:800;letter-spacing:8px;margin:18px 0">${l}</p>` : `<p style="line-height:1.5">${l.replace(/[<>&]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]))}</p>`).join("")}
+  </div>`;
+  const r = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from: env.MAIL_FROM || "nyxar <no-reply@nyxar.cloud>", to: [to], subject, text, html }),
+  });
+  if (!r.ok) { console.error("Email failed", r.status, await r.text()); throw Object.assign(new Error("mail"), { mail: true }); }
+}
+function newCode() { return String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0"); }
+const codeHash = (uid, purpose, code) => sha256(`${uid}:${purpose}:${code}`);
+async function makeCode(db, uid, purpose, email) {
+  const code = newCode();
+  await db.prepare(`INSERT INTO codes (user_id, purpose, code_hash, email, expires_at, tries) VALUES (?1, ?2, ?3, ?4, ?5, 0)
+      ON CONFLICT (user_id, purpose) DO UPDATE SET code_hash = excluded.code_hash, email = excluded.email, expires_at = excluded.expires_at, tries = 0`)
+    .bind(uid, purpose, await codeHash(uid, purpose, code), email, Date.now() + 15 * 60_000).run();
+  return code;
+}
+// Returns "ok", or an error message
+async function useCode(db, uid, purpose, code, email) {
+  const row = await db.prepare(`SELECT * FROM codes WHERE user_id = ?1 AND purpose = ?2`).bind(uid, purpose).first();
+  if (!row || row.expires_at < Date.now() || (email && row.email !== email)) return "That code has expired. Ask for a new one.";
+  if (row.tries >= 5) return "Too many wrong codes. Ask for a new one.";
+  if (typeof code !== "string" || !/^\d{6}$/.test(code.trim()) || await codeHash(uid, purpose, code.trim()) !== row.code_hash) {
+    await db.prepare(`UPDATE codes SET tries = tries + 1 WHERE user_id = ?1 AND purpose = ?2`).bind(uid, purpose).run();
+    return "That code isn't right.";
+  }
+  await db.prepare(`DELETE FROM codes WHERE user_id = ?1 AND purpose = ?2`).bind(uid, purpose).run();
+  return "ok";
+}
+async function sendVerify(env, db, user, email) {
+  const code = await makeCode(db, user.id, "verify", email);
+  await sendMail(env, email, `${code} is your nyxar code`, [`Hi ${user.username}!`, "Enter this code on nyxar to add this email to your account:", code,
+    "It works for 15 minutes. If you didn't ask for this, you can ignore this email."]);
+}
 const badgeList = u => String(u.badges || "").split(",").filter(Boolean);
 
 // ---------- Database ----------
@@ -85,7 +133,21 @@ function setup(db) {
       PRIMARY KEY (user_id, game))`),
     db.prepare(`CREATE INDEX IF NOT EXISTS best_scores_rank ON best_scores (game, score DESC, updated_at)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS hits (key TEXT PRIMARY KEY, start INTEGER NOT NULL, n INTEGER NOT NULL)`),
-  ]).catch(e => { ready = null; throw e; });
+    db.prepare(`CREATE TABLE IF NOT EXISTS codes (
+      user_id INTEGER NOT NULL,
+      purpose TEXT NOT NULL,
+      code_hash TEXT NOT NULL,
+      email TEXT,
+      expires_at INTEGER NOT NULL,
+      tries INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, purpose))`),
+  ]).then(async () => {
+    // Add the email columns to databases made before emails existed
+    const { results } = await db.prepare(`PRAGMA table_info(users)`).all();
+    const cols = new Set(results.map(c => c.name));
+    if (!cols.has("email")) await db.prepare(`ALTER TABLE users ADD COLUMN email TEXT`).run();
+    if (!cols.has("email_verified")) await db.prepare(`ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0`).run();
+  }).catch(e => { ready = null; throw e; });
   return ready;
 }
 
@@ -119,7 +181,7 @@ async function startSession(db, url, user, status = 200) {
   const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
   await db.prepare(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?1, ?2, ?3)`)
     .bind(await sha256(token), user.id, Date.now() + SESSION_DAYS * 86400_000).run();
-  return json(status, { user: publicUser(user), best: await userBests(db, user.id) },
+  return json(status, { user: privateUser(user), best: await userBests(db, user.id) },
     { "Set-Cookie": sessionCookie(url, token, SESSION_DAYS * 86400) });
 }
 
@@ -128,7 +190,7 @@ async function handleApi(req, env, url) {
   const db = env.DB;
   const route = `${req.method} ${url.pathname}`;
   try {
-    if (route === "GET /api/status") return json(200, { accounts: !!db, games: Object.keys(SCORED_GAMES) });
+    if (route === "GET /api/status") return json(200, { accounts: !!db, email: !!db && mailOn(env), games: Object.keys(SCORED_GAMES) });
 
     if (route === "GET /api/leaderboard") {
       const game = url.searchParams.get("game");
@@ -170,7 +232,7 @@ async function handleApi(req, env, url) {
 
     if (route === "GET /api/me") {
       const user = await currentUser(req, db);
-      return json(200, user ? { user: publicUser(user), best: await userBests(db, user.id), badges: badgeList(user) } : { user: null });
+      return json(200, user ? { user: privateUser(user), best: await userBests(db, user.id), badges: badgeList(user) } : { user: null });
     }
 
     // Everything below changes data: only accept same-site JSON requests
@@ -192,12 +254,14 @@ async function handleApi(req, env, url) {
     if (route === "POST /api/signup") {
       if (await limited(db, `signup:${ip}`, 5, 3_600_000)) return json(429, { error: "Too many new accounts from here. Try again later." });
       const { username, password } = body;
-      const problem = usernameProblem(username) || passwordProblem(password);
+      const email = typeof body.email === "string" && body.email.trim() && mailOn(env) ? body.email.trim().toLowerCase() : null;
+      const problem = usernameProblem(username) || passwordProblem(password) || (email && emailProblem(email));
       if (problem) return json(400, { error: problem });
-      const user = await db.prepare(`INSERT INTO users (username, username_lower, pass_hash, created_at) VALUES (?1, ?2, ?3, ?4)
+      const user = await db.prepare(`INSERT INTO users (username, username_lower, pass_hash, created_at, email) VALUES (?1, ?2, ?3, ?4, ?5)
           ON CONFLICT (username_lower) DO NOTHING RETURNING *`)
-        .bind(username, username.toLowerCase(), await hashPassword(password), new Date().toISOString()).first();
+        .bind(username, username.toLowerCase(), await hashPassword(password), new Date().toISOString(), email).first();
       if (!user) return json(409, { error: "That username is taken." });
+      if (email) { try { await sendVerify(env, db, user, email); } catch {} }
       return startSession(db, url, user, 201);
     }
 
@@ -209,6 +273,39 @@ async function handleApi(req, env, url) {
       const user = await userByName(db, username);
       const ok = await checkPassword(password, user && user.pass_hash);
       if (!user || !ok) return json(401, { error: "Wrong username or password." });
+      return startSession(db, url, user);
+    }
+
+    // Forgot password: email a reset code to the account's checked email
+    if (route === "POST /api/forgot") {
+      if (!mailOn(env)) return json(503, { error: "Password reset isn't turned on yet." });
+      if (await limited(db, `forgot:${ip}`, 5, 3_600_000)) return json(429, { error: "Too many tries. Try again later." });
+      const name = typeof body.username === "string" ? body.username.trim() : "";
+      const answer = { ok: true, message: "If that account has an email, we sent it a code. Check your inbox (and spam)." };
+      const user = NAME_RE.test(name) ? await userByName(db, name) : null;
+      if (!user || !user.email || !user.email_verified) return json(200, answer);
+      if (await limited(db, `forgot-user:${user.id}`, 3, 3_600_000)) return json(200, answer);
+      const code = await makeCode(db, user.id, "reset", user.email);
+      try {
+        await sendMail(env, user.email, `${code} is your nyxar reset code`, [`Hi ${user.username}!`, "Someone asked to reset your nyxar password. Enter this code to pick a new one:", code,
+          "It works for 15 minutes. If this wasn't you, ignore this email. Your password won't change."]);
+      } catch { return json(502, { error: "Couldn't send the email. Try again in a bit." }); }
+      return json(200, answer);
+    }
+
+    if (route === "POST /api/reset") {
+      if (await limited(db, `reset:${ip}`, 10, 600_000)) return json(429, { error: "Too many tries. Wait a few minutes." });
+      const name = typeof body.username === "string" ? body.username.trim() : "";
+      const user = NAME_RE.test(name) ? await userByName(db, name) : null;
+      if (!user) return json(400, { error: "That code has expired. Ask for a new one." });
+      const problem = passwordProblem(body.password);
+      if (problem) return json(400, { error: problem });
+      const r = await useCode(db, user.id, "reset", body.code, user.email);
+      if (r !== "ok") return json(400, { error: r });
+      await db.batch([
+        db.prepare(`UPDATE users SET pass_hash = ?2 WHERE id = ?1`).bind(user.id, await hashPassword(body.password)),
+        db.prepare(`DELETE FROM sessions WHERE user_id = ?1`).bind(user.id),
+      ]);
       return startSession(db, url, user);
     }
 
@@ -234,6 +331,40 @@ async function handleApi(req, env, url) {
           WHERE best_scores.score < excluded.score`).bind(user.id, game, score, Date.now()).run();
       const best = Math.max(score, prev ? prev.score : 0);
       return json(200, { best, newBest, rank: await rank(db, game, best) });
+    }
+
+    if (route === "POST /api/email") {
+      if (!mailOn(env)) return json(503, { error: "Email isn't turned on yet." });
+      if (await limited(db, `mail:${user.id}`, 5, 3_600_000) || await limited(db, `mail-ip:${ip}`, 15, 3_600_000))
+        return json(429, { error: "Too many emails. Try again later." });
+      const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+      const problem = emailProblem(email);
+      if (problem) return json(400, { error: problem });
+      if (email !== user.email || user.email_verified)
+        await db.prepare(`UPDATE users SET email = ?2, email_verified = 0 WHERE id = ?1`).bind(user.id, email).run();
+      try { await sendVerify(env, db, user, email); }
+      catch { return json(502, { error: "Couldn't send the email. Check the address and try again." }); }
+      return json(200, { user: privateUser({ ...user, email, email_verified: 0 }) });
+    }
+
+    if (route === "POST /api/email/verify") {
+      if (await limited(db, `verify:${user.id}`, 10, 600_000)) return json(429, { error: "Too many tries. Wait a few minutes." });
+      if (!user.email) return json(400, { error: "Add an email first." });
+      const r = await useCode(db, user.id, "verify", body.code, user.email);
+      if (r !== "ok") return json(400, { error: r });
+      await db.prepare(`UPDATE users SET email_verified = 1 WHERE id = ?1`).bind(user.id).run();
+      return json(200, { user: privateUser({ ...user, email_verified: 1 }) });
+    }
+
+    if (route === "POST /api/email/remove") {
+      if (await limited(db, `pw:${ip}`, 8, 600_000)) return json(429, { error: "Too many tries. Wait a few minutes." });
+      if (typeof body.password !== "string" || body.password.length > 128 || !(await checkPassword(body.password, user.pass_hash)))
+        return json(401, { error: "Wrong password." });
+      await db.batch([
+        db.prepare(`UPDATE users SET email = NULL, email_verified = 0 WHERE id = ?1`).bind(user.id),
+        db.prepare(`DELETE FROM codes WHERE user_id = ?1`).bind(user.id),
+      ]);
+      return json(200, { user: privateUser({ ...user, email: null, email_verified: 0 }) });
     }
 
     if (route === "POST /api/change-password") {
@@ -268,6 +399,7 @@ async function handleApi(req, env, url) {
       await db.batch([
         db.prepare(`DELETE FROM best_scores WHERE user_id = ?1`).bind(user.id),
         db.prepare(`DELETE FROM sessions WHERE user_id = ?1`).bind(user.id),
+        db.prepare(`DELETE FROM codes WHERE user_id = ?1`).bind(user.id),
         db.prepare(`DELETE FROM users WHERE id = ?1`).bind(user.id),
       ]);
       return json(200, { ok: true }, { "Set-Cookie": sessionCookie(url, "", 0) });

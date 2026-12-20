@@ -73,6 +73,10 @@ Cloudflare (Workers & Pages → your Worker → Settings → Builds); each push 
 The `name` in `wrangler.jsonc` must match the Worker's name in Cloudflare. The D1 database is
 created on the first deploy. Test locally with `npx wrangler dev`.
 
+Email (optional, for checking emails and password reset) is sent with Resend. Add a secret named
+`RESEND_API_KEY` to the Worker (Settings → Variables and Secrets) and verify nyxar.cloud in Resend.
+Without it, email features stay hidden. Locally, put `MAIL_DEV="1"` in `.dev.vars` to print codes to the log.
+
 `rules.js` (games with leaderboards, username and password rules) is shared by both versions.
 
 ## Accounts and leaderboards

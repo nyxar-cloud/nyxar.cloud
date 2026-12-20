@@ -44,10 +44,22 @@ const css = `
 .acct-stats b { display: block; font-size: 1.1rem; }
 .acct-stats span { font-size: .72rem; color: #8c89a8; }
 .acct form[data-pwform] { margin: 4px 0 6px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.03); }
+.acct .opt { color: #8c89a8; font-weight: 500; }
+.acct .linkbtn { background: none; border: 0; color: #a5b4fc; cursor: pointer; font: inherit; font-size: .84rem; padding: 0; margin-top: 10px; text-decoration: underline; text-underline-offset: 3px; }
+.acct form[data-form] .linkbtn { display: block; margin: 12px auto 0; }
+.acct .small a { color: #a5b4fc; }
+.acct .mailbox { padding: 12px; border-radius: 14px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.07); }
+.acct .mailbox .inline { display: flex; gap: 8px; }
+.acct .mailbox .inline input { flex: 1; min-width: 0; margin: 0; }
+.acct .mailbox .inline .primary { width: auto; margin: 0; padding: 0 16px; }
+.acct .mailrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.03); font-size: .9rem; overflow-wrap: anywhere; }
+.acct .mailrow .linkbtn { margin: 0; flex-shrink: 0; }
+.acct .ok { font-style: normal; color: #4ade80; font-size: .8rem; margin-left: 6px; }
 .acct .off { text-align: center; color: #8c89a8; line-height: 1.6; padding: 10px 0; }
 `;
 
-const state = { user: null, best: {}, badges: [], enabled: null, loaded: false };
+const state = { user: null, best: {}, badges: [], enabled: null, mail: false, loaded: false };
+let forgotName = "", lastEmail = "";
 const listeners = new Set();
 let overlay, view = "login";
 
@@ -68,7 +80,7 @@ function emit() { for (const fn of listeners) { try { fn(state); } catch {} } }
 async function load() {
   try {
     const s = await api("/api/status");
-    state.enabled = s.accounts;
+    state.enabled = s.accounts; state.mail = !!s.email;
     if (s.accounts) {
       const me = await api("/api/me");
       state.user = me.user; state.best = me.best || {}; state.badges = me.badges || [];
@@ -113,6 +125,7 @@ function render() {
       <div class="who"><div class="avatar">${esc(state.user.username.slice(0, 2).toUpperCase())}</div>
         <div><b>${esc(state.user.username)}</b><span>Joined ${new Date(state.user.since).toLocaleDateString([], { month: "long", year: "numeric" })}</span></div></div>
       <div class="acct-stats"><div><b>${sum.earned}</b><span>Badges</span></div><div><b>${fmtTime(sum.total)}</b><span>Played</span></div><div><b>${sum.games}</b><span>Games</span></div></div>
+      ${state.mail ? emailBox() : ""}
       <h3>Your best scores</h3>
       <div class="bests">${rows.length ? rows.map(([g, s]) => `<div class="best"><span>${esc(GAME_NAMES[g] || g)}</span><b>${fmt(s)}</b></div>`).join("")
         : `<div class="none">No scores yet. Play ${Object.values(GAME_NAMES).join(", ")} to get on the leaderboards.</div>`}</div>
@@ -130,6 +143,29 @@ function render() {
       </form>
       <button class="ghost" data-act="logout">Sign out</button>
       <button class="ghost danger" data-act="delete">Delete account</button>`;
+  } else if (view === "forgot" || view === "reset") {
+    const reset = view === "reset";
+    box.innerHTML = head("Reset password") + (reset ? `
+      <p class="small">If <b>${esc(forgotName)}</b> has an email, we sent it a 6-digit code. Check your spam folder too.</p>
+      <form data-resetform>
+        <label for="rs-code">Code</label>
+        <input id="rs-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>
+        <label for="rs-pass">New password</label>
+        <input id="rs-pass" name="password" type="password" autocomplete="new-password" minlength="6" maxlength="128" required>
+        <div class="err" data-err></div>
+        <button class="primary" type="submit">Set new password</button>
+      </form>
+      <button class="ghost" data-view="forgot">Send a new code</button>` : `
+      <p class="small">Enter your username. If your account has an email, we'll send it a code to reset your password.</p>
+      <form data-forgotform>
+        <label for="fg-user">Username</label>
+        <input id="fg-user" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="16" required value="${esc(forgotName)}">
+        <div class="err" data-err></div>
+        <button class="primary" type="submit">Send code</button>
+      </form>
+      <p class="small" style="margin-top:12px">No email on your account? Then we can't reset it, sorry. You can make a new account.</p>`) + `
+      <button class="ghost" data-view="login">← Back to sign in</button>`;
+    setTimeout(() => box.querySelector("input")?.focus(), 50);
   } else {
     const signup = view === "signup";
     box.innerHTML = head(signup ? "Create an account" : "Welcome back") + `
@@ -140,13 +176,36 @@ function render() {
         ${signup ? `<p class="small">3–16 letters, numbers or _. This shows on leaderboards, so don't use your real name.</p>` : ""}
         <label for="acct-pass">Password</label>
         <input id="acct-pass" name="password" type="password" autocomplete="${signup ? "new-password" : "current-password"}" maxlength="128" required>
-        ${signup ? `<p class="small">At least 6 characters. There's no email, so write it down. We can't reset it.</p>` : ""}
+        ${signup ? `<p class="small">At least 6 characters.${state.mail ? "" : " There's no email, so write it down. We can't reset it."}</p>` : ""}
+        ${signup && state.mail ? `<label for="acct-email">Email <span class="opt">(optional)</span></label>
+        <input id="acct-email" name="email" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="254">
+        <p class="small">Only used to reset your password. Never shown to anyone. Under 13? Ask a parent first.</p>` : ""}
         <div class="err" data-err></div>
         <button class="primary" type="submit">${signup ? "Create account" : "Sign in"}</button>
+        ${!signup && state.mail ? `<button type="button" class="linkbtn" data-view="forgot">Forgot password?</button>` : ""}
       </form>
-      <p class="small" style="text-align:center;margin-top:14px">Accounts save your scores to the leaderboards. No email or personal info needed.</p>`;
+      <p class="small" style="text-align:center;margin-top:14px">Accounts save your scores to the leaderboards. ${state.mail ? "Email is optional." : "No email or personal info needed."} <a href="/privacy.html">Privacy</a></p>`;
     setTimeout(() => box.querySelector("#acct-user")?.focus(), 50);
   }
+}
+
+function emailBox() {
+  const u = state.user;
+  if (u.email && u.emailVerified) return `<h3>Email</h3>
+    <div class="mailrow"><span>📧 ${esc(u.email)} <em class="ok">✓ Checked</em></span><button class="linkbtn" data-act="mail-remove">Remove</button></div>`;
+  if (u.email) return `<h3>Email</h3>
+    <form data-verifyform class="mailbox">
+      <p class="small" style="margin:0 0 8px">We sent a 6-digit code to <b>${esc(u.email)}</b>. Enter it to finish adding your email.</p>
+      <div class="inline"><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="123456" required aria-label="Code"><button class="primary" type="submit">Check</button></div>
+      <div class="err" data-err></div>
+      <button type="button" class="linkbtn" data-act="mail-resend">Send again</button> · <button type="button" class="linkbtn" data-act="mail-change">Use a different email</button>
+    </form>`;
+  return `<h3>Email</h3>
+    <form data-mailform class="mailbox">
+      <p class="small" style="margin:0 0 8px">Add an email so you can reset your password if you forget it. Never shown to anyone.</p>
+      <div class="inline"><input name="email" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com" required aria-label="Email"><button class="primary" type="submit">Add</button></div>
+      <div class="err" data-err></div>
+    </form>`;
 }
 
 async function onClick(e) {
@@ -155,6 +214,18 @@ async function onClick(e) {
   if (t.dataset.close !== undefined) return close();
   if (t.dataset.view) { view = t.dataset.view; return render(); }
   const act = t.dataset.act;
+  if (act === "mail-resend") {
+    if (!lastEmail) { state.user = { ...state.user, email: null, emailVerified: false }; render(); return; }
+    try { await api("/api/email", { email: lastEmail }); toast("📧 Sent a new code"); } catch (err) { toast(err.message); }
+    return;
+  }
+  if (act === "mail-change") { state.user = { ...state.user, email: null, emailVerified: false }; render(); return; }
+  if (act === "mail-remove") {
+    const pw = prompt("Remove the email from your account?\n\nType your password to confirm:");
+    if (!pw) return;
+    try { state.user = (await api("/api/email/remove", { password: pw })).user; render(); toast("Email removed"); } catch (err) { alert(err.message); }
+    return;
+  }
   if (act === "pw") { const f = overlay.querySelector("[data-pwform]"); f.hidden = !f.hidden; if (!f.hidden) f.current.focus(); }
   if (act === "settings") { close(); window.__nyxarOpenSettings && window.__nyxarOpenSettings(); }
   if (act === "logout") { try { await api("/api/logout", {}); } catch {} state.user = null; state.best = {}; view = "login"; render(); emit(); toast("Signed out"); }
@@ -167,6 +238,31 @@ async function onClick(e) {
 }
 
 async function onSubmit(e) {
+  const f = e.target;
+  const step = async (fn) => {
+    e.preventDefault();
+    const err = f.querySelector("[data-err]"), btn = f.querySelector("button[type=submit]");
+    btn.disabled = true; err.textContent = "";
+    try { await fn(); } catch (ex) { err.textContent = ex.message; }
+    btn.disabled = false;
+  };
+  if (f.matches("[data-mailform]")) return step(async () => {
+    const email = f.email.value.trim();
+    state.user = (await api("/api/email", { email })).user; lastEmail = email; render(); toast("📧 Code sent. Check your inbox.");
+  });
+  if (f.matches("[data-verifyform]")) return step(async () => {
+    state.user = (await api("/api/email/verify", { code: f.code.value.trim() })).user; render(); toast("✅ Email added");
+  });
+  if (f.matches("[data-forgotform]")) return step(async () => {
+    forgotName = f.username.value.trim();
+    await api("/api/forgot", { username: forgotName }); view = "reset"; render();
+  });
+  if (f.matches("[data-resetform]")) return step(async () => {
+    const data = await api("/api/reset", { username: forgotName, code: f.code.value.trim(), password: f.password.value });
+    state.user = data.user; state.best = data.best || {};
+    try { state.badges = (await api("/api/me")).badges || []; } catch {}
+    view = "login"; emit(); render(); toast("🔑 Password reset. You're signed in.");
+  });
   if (e.target.matches("[data-pwform]")) {
     e.preventDefault();
     const f = e.target, err = f.querySelector("[data-err]"), btn = f.querySelector("button");
@@ -178,15 +274,17 @@ async function onSubmit(e) {
   }
   if (!e.target.matches("[data-form]")) return;
   e.preventDefault();
-  const f = e.target, btn = f.querySelector("button[type=submit]"), err = f.querySelector("[data-err]");
+  const btn = f.querySelector("button[type=submit]"), err = f.querySelector("[data-err]");
   btn.disabled = true; err.textContent = "";
   try {
-    const data = await api(view === "signup" ? "/api/signup" : "/api/login", { username: f.username.value.trim(), password: f.password.value });
+    const body = { username: f.username.value.trim(), password: f.password.value };
+    if (view === "signup" && f.email && f.email.value.trim()) { body.email = f.email.value.trim(); lastEmail = body.email; }
+    const data = await api(view === "signup" ? "/api/signup" : "/api/login", body);
     state.user = data.user; state.best = data.best || {}; state.badges = [];
     try { state.badges = (await api("/api/me")).badges || []; } catch {}
     syncBadges();
     emit(); render();
-    toast(view === "signup" ? `🎉 Welcome to nyxar, ${data.user.username}!` : `👋 Welcome back, ${data.user.username}`);
+    toast(view === "signup" ? (body.email ? "🎉 Account made! Check your email for a code." : `🎉 Welcome to nyxar, ${data.user.username}!`) : `👋 Welcome back, ${data.user.username}`);
   } catch (ex) { err.textContent = ex.message; btn.disabled = false; }
 }
 
