@@ -361,7 +361,8 @@ async function handleApi(req, env, url) {
       if (adminSignup) {
         // Only whoever can read the admin inbox can create the admin account
         if (passwordProblem(password)) return json(400, { error: passwordProblem(password) });
-        if (!mailOn(env) || !adminEmail(env) || email !== adminEmail(env)) return json(400, { error: "That username is reserved." });
+        if (!mailOn(env) || !adminEmail(env)) return json(400, { error: "That username is reserved." });
+        if (email !== adminEmail(env)) return json(400, { error: "That's the admin name. Put the admin email in the Email box to create it." });
         if (await userByName(db, username)) return json(409, { error: "That username is taken." });
         const purpose = `admin:${username.toLowerCase()}`;
         if (!body.code) {
