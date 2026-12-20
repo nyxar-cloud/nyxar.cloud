@@ -1,7 +1,7 @@
 // nyxar.cloud on Cloudflare: serves the site from /public and runs the
 // accounts + leaderboards API on /api/* using a D1 database (binding "DB").
 // Same API as api.js (the Node/Railway version), so the site works on either.
-import { SCORED_GAMES, SESSION_DAYS, COOKIE, usernameProblem, passwordProblem, BADGE_RE } from "../rules.js";
+import { SCORED_GAMES, SESSION_DAYS, COOKIE, usernameProblem, passwordProblem, BADGE_RE, SPECIAL_BADGES, REPORT_REASONS } from "../rules.js";
 const NAME_RE = /^[A-Za-z0-9_.]{3,16}$/;
 
 // PBKDF2 rounds for new passwords (stored in each hash, so it can be raised later)
@@ -29,7 +29,14 @@ export default {
 };
 
 // ---------- Site settings (changed from the admin panel) ----------
-const DEFAULT_SITE = { maintenance: false, maintenanceMessage: "", banner: "", bannerLevel: "info", signups: true, scores: true };
+const DEFAULT_SITE = { maintenance: false, maintenanceMessage: "", banner: "", bannerLevel: "info", signups: true, scores: true,
+  games: {}, gotd: "", blockedWords: [], caps: {} };
+const capFor = (site, game) => Number(site.caps && site.caps[game]) > 0 ? Number(site.caps[game]) : SCORED_GAMES[game];
+// Admin's own blocked words, on top of the built-in filter
+function extraNameProblem(site, name) {
+  const squashed = String(name).toLowerCase().replace(/[_.]/g, "").replace(/0/g, "o").replace(/1/g, "i").replace(/3/g, "e").replace(/4/g, "a").replace(/5/g, "s").replace(/7/g, "t");
+  return (site.blockedWords || []).some(w => w && squashed.includes(w)) ? "Please pick a different username." : null;
+}
 let siteCache = null, siteAt = 0;
 async function siteSettings(db) {
   if (siteCache && Date.now() - siteAt < 10_000) return siteCache;
@@ -44,7 +51,9 @@ async function saveSite(db, site) {
   await db.prepare(`INSERT INTO settings (key, value) VALUES ('site', ?1) ON CONFLICT (key) DO UPDATE SET value = excluded.value`).bind(JSON.stringify(site)).run();
   siteCache = site; siteAt = Date.now();
 }
-const publicSite = s => ({ maintenance: s.maintenance, banner: s.banner, bannerLevel: s.bannerLevel, signups: s.signups, scores: s.scores });
+const publicSite = s => ({ maintenance: s.maintenance, banner: s.banner, bannerLevel: s.bannerLevel, signups: s.signups, scores: s.scores,
+  games: s.games || {}, gotd: s.gotd || "" });
+const specialList = u => String(u.special || "").split(",").filter(x => SPECIAL_BADGES.includes(x));
 
 function maintenancePage(message) {
   const esc = t => String(t || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -195,6 +204,13 @@ function setup(db) {
     if (!cols.has("email")) await db.prepare(`ALTER TABLE users ADD COLUMN email TEXT`).run();
     if (!cols.has("email_verified")) await db.prepare(`ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0`).run();
     if (!cols.has("banned")) await db.prepare(`ALTER TABLE users ADD COLUMN banned INTEGER NOT NULL DEFAULT 0`).run();
+    if (!cols.has("special")) await db.prepare(`ALTER TABLE users ADD COLUMN special TEXT NOT NULL DEFAULT ''`).run();
+    if (!cols.has("note")) await db.prepare(`ALTER TABLE users ADD COLUMN note TEXT NOT NULL DEFAULT ''`).run();
+    await db.prepare(`CREATE TABLE IF NOT EXISTS reports (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, reporter_id INTEGER NOT NULL, target_id INTEGER NOT NULL,
+      reason TEXT NOT NULL, details TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open')`).run();
+    await db.prepare(`CREATE TABLE IF NOT EXISTS notices (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0)`).run();
     await db.prepare(`CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`).run();
     await db.prepare(`CREATE TABLE IF NOT EXISTS admin_log (
       id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, admin TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT)`).run();
@@ -252,6 +268,7 @@ async function adminGet(route, url, db) {
         (SELECT count(*) FROM users WHERE email_verified = 1) AS emails,
         (SELECT count(*) FROM users WHERE banned = 1) AS banned,
         (SELECT count(*) FROM best_scores) AS scores,
+        (SELECT count(*) FROM reports WHERE status = 'open') AS reports,
         (SELECT count(*) FROM sessions WHERE expires_at > ?3) AS sessions`).bind(week, today, Date.now()).first();
     const games = (await db.prepare(`SELECT game, count(*) AS players, max(score) AS top FROM best_scores GROUP BY game`).all()).results;
     const recent = (await db.prepare(`SELECT username, created_at FROM users ORDER BY id DESC LIMIT 8`).all()).results;
@@ -279,13 +296,41 @@ async function adminGet(route, url, db) {
     const { results } = await db.prepare(`SELECT b.game, b.score, b.updated_at,
         (SELECT count(*) FROM best_scores o WHERE o.game = b.game AND o.score > b.score) + 1 AS rank
         FROM best_scores b WHERE b.user_id = ?1`).bind(u.id).all();
+    const reports = (await db.prepare(`SELECT r.id, r.at, r.reason, r.details, r.status, ru.username AS reporter FROM reports r
+        LEFT JOIN users ru ON ru.id = r.reporter_id WHERE r.target_id = ?1 ORDER BY r.id DESC LIMIT 20`).bind(u.id).all()).results;
+    const notices = (await db.prepare(`SELECT id, text, at, seen FROM notices WHERE user_id = ?1 ORDER BY id DESC LIMIT 10`).bind(u.id).all()).results;
     return json(200, { user: { username: u.username, since: u.created_at, email: maskEmail(u.email), emailVerified: !!u.email_verified,
-      banned: !!u.banned, admin: isAdmin(u), badges: badgeList(u) }, scores: results });
+      banned: !!u.banned, admin: isAdmin(u), badges: badgeList(u), special: specialList(u), note: u.note || "" }, scores: results, reports, notices });
+  }
+  if (route === "GET /api/admin/reports") {
+    const status = ["open", "resolved", "dismissed"].includes(url.searchParams.get("status")) ? url.searchParams.get("status") : "open";
+    const { results } = await db.prepare(`SELECT r.*, ru.username AS reporter, tu.username AS target, tu.banned AS target_banned,
+        (SELECT count(*) FROM reports x WHERE x.target_id = r.target_id AND x.status = 'open') AS open_on_target
+        FROM reports r LEFT JOIN users ru ON ru.id = r.reporter_id LEFT JOIN users tu ON tu.id = r.target_id
+        WHERE r.status = ?1 ORDER BY r.id DESC LIMIT 100`).bind(status).all();
+    const open = (await db.prepare(`SELECT count(*) AS n FROM reports WHERE status = 'open'`).first()).n;
+    return json(200, { reports: results.filter(r => r.target), open });
+  }
+  if (route === "GET /api/admin/top") {
+    const { results } = await db.prepare(`SELECT u.username, count(*) AS boards,
+        sum(CASE WHEN NOT EXISTS (SELECT 1 FROM best_scores o JOIN users ou ON ou.id = o.user_id WHERE o.game = b.game AND o.score > b.score AND ou.banned = 0) THEN 1 ELSE 0 END) AS firsts
+        FROM best_scores b JOIN users u ON u.id = b.user_id WHERE u.banned = 0 GROUP BY u.id ORDER BY firsts DESC, boards DESC LIMIT 15`).all();
+    return json(200, { players: results });
+  }
+  if (route === "GET /api/admin/export") {
+    const users = (await db.prepare(`SELECT id, username, created_at, banned, badges, special FROM users ORDER BY id`).all()).results;
+    const scores = (await db.prepare(`SELECT user_id, game, score, updated_at FROM best_scores`).all()).results;
+    const byUser = {};
+    for (const sc of scores) (byUser[sc.user_id] ||= {})[sc.game] = { score: sc.score, at: new Date(sc.updated_at).toISOString() };
+    const data = { exported: new Date().toISOString(), site: await siteSettings(db), players: users.map(u => ({
+      username: u.username, joined: u.created_at, banned: !!u.banned, badges: badgeList(u), special: specialList(u), scores: byUser[u.id] || {} })) };
+    return new Response(JSON.stringify(data, null, 2), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store",
+      "Content-Disposition": `attachment; filename="nyxar-backup-${new Date().toISOString().slice(0, 10)}.json"` } });
   }
   return json(404, { error: "Not found." });
 }
 
-const ADMIN_ACTIONS = new Set(["ban", "unban", "signout", "remove-score", "rename", "clear-badges", "delete"]);
+const ADMIN_ACTIONS = new Set(["ban", "unban", "signout", "remove-score", "rename", "clear-badges", "delete", "note", "special", "notice", "set-score"]);
 const BANNER_LEVELS = new Set(["info", "warn", "party"]);
 async function adminAction(db, admin, body) {
   const { action } = body;
@@ -300,6 +345,44 @@ async function adminAction(db, admin, body) {
     const changed = Object.keys(n).filter(k => JSON.stringify(cur[k]) !== JSON.stringify(next[k]));
     if (changed.length) await logAdmin(db, admin.username, "site", "", changed.map(k => `${k}: ${typeof next[k] === "boolean" ? (next[k] ? "on" : "off") : JSON.stringify(next[k]).slice(0, 60)}`).join(", "));
     return json(200, { ok: true, site: next });
+  }
+  if (action === "games") {
+    const cur = await siteSettings(db), g = body.games;
+    if (!g || typeof g !== "object" || Object.keys(g).length > 150) return json(400, { error: "Bad games list." });
+    const clean = {};
+    for (const [name, o] of Object.entries(g)) {
+      if (typeof name !== "string" || name.length > 60 || !o || typeof o !== "object") continue;
+      const v = {};
+      if (o.hidden) v.hidden = true;
+      if (o.featured === true || o.featured === false) v.featured = o.featured;
+      if (["hot", "new", "here", "cloud", "none"].includes(o.badge)) v.badge = o.badge;
+      if (Object.keys(v).length) clean[name] = v;
+    }
+    const gotd = typeof body.gotd === "string" ? body.gotd.slice(0, 60) : cur.gotd;
+    await saveSite(db, { ...cur, games: clean, gotd });
+    await logAdmin(db, admin.username, "games", "", `${Object.keys(clean).length} changed${gotd ? `, game of the day: ${gotd}` : ""}`);
+    return json(200, { ok: true });
+  }
+  if (action === "filter") {
+    const cur = await siteSettings(db);
+    const words = (Array.isArray(body.words) ? body.words : []).map(w => String(w).toLowerCase().replace(/[^a-z0-9]/g, "")).filter(w => w.length >= 3).slice(0, 200);
+    await saveSite(db, { ...cur, blockedWords: [...new Set(words)] });
+    await logAdmin(db, admin.username, "filter", "", `${words.length} blocked words`);
+    return json(200, { ok: true, words });
+  }
+  if (action === "caps") {
+    const cur = await siteSettings(db), caps = {};
+    for (const [g, v] of Object.entries(body.caps || {})) if (g in SCORED_GAMES && Number.isInteger(Number(v)) && Number(v) > 0 && Number(v) <= 1e12) caps[g] = Number(v);
+    await saveSite(db, { ...cur, caps });
+    await logAdmin(db, admin.username, "caps", "", Object.entries(caps).map(([g, v]) => `${g}: ${v}`).join(", ") || "defaults");
+    return json(200, { ok: true, caps });
+  }
+  if (action === "report") {
+    if (!["resolved", "dismissed", "open"].includes(body.status)) return json(400, { error: "Bad status." });
+    const r = await db.prepare(`UPDATE reports SET status = ?2 WHERE id = ?1`).bind(Number(body.id), body.status).run();
+    if (!r.meta.changes) return json(404, { error: "Report not found." });
+    await logAdmin(db, admin.username, "report", "", `#${body.id} ${body.status}`);
+    return json(200, { ok: true });
   }
   if (action === "reset-board") {
     if (!(body.game in SCORED_GAMES)) return json(400, { error: "Pick a game." });
@@ -317,7 +400,36 @@ async function adminAction(db, admin, body) {
   if (!ADMIN_ACTIONS.has(action)) return json(400, { error: "Unknown action." });
   const u = typeof body.username === "string" ? await userByName(db, body.username) : null;
   if (!u) return json(404, { error: "No player with that name." });
-  if (isAdmin(u)) return json(400, { error: "You can't do that to an admin account." });
+  if (action === "note") {
+    await db.prepare(`UPDATE users SET note = ?2 WHERE id = ?1`).bind(u.id, String(body.note || "").slice(0, 1000)).run();
+    await logAdmin(db, admin.username, "note", u.username, "");
+    return json(200, { ok: true });
+  }
+  if (action === "special") {
+    if (!SPECIAL_BADGES.includes(body.badge)) return json(400, { error: "Unknown badge." });
+    const set = new Set(specialList(u));
+    body.on ? set.add(body.badge) : set.delete(body.badge);
+    await db.prepare(`UPDATE users SET special = ?2 WHERE id = ?1`).bind(u.id, [...set].join(",")).run();
+    await logAdmin(db, admin.username, body.on ? "special-give" : "special-take", u.username, body.badge);
+    return json(200, { ok: true, special: [...set] });
+  }
+  if (action === "notice") {
+    const text = String(body.text || "").trim().slice(0, 500);
+    if (!text) return json(400, { error: "Write a message first." });
+    await db.prepare(`INSERT INTO notices (user_id, text, at) VALUES (?1, ?2, ?3)`).bind(u.id, text, Date.now()).run();
+    await logAdmin(db, admin.username, "notice", u.username, text.slice(0, 80));
+    return json(200, { ok: true });
+  }
+  if (isAdmin(u) && action !== "set-score") return json(400, { error: "You can't do that to an admin account." });
+  if (action === "set-score") {
+    const score = Number(body.score);
+    if (!(body.game in SCORED_GAMES)) return json(400, { error: "Pick a game." });
+    if (!Number.isInteger(score) || score < 0 || score > 1e12) return json(400, { error: "Enter a whole number." });
+    await db.prepare(`INSERT INTO best_scores (user_id, game, score, updated_at) VALUES (?1, ?2, ?3, ?4)
+        ON CONFLICT (user_id, game) DO UPDATE SET score = excluded.score, updated_at = excluded.updated_at`).bind(u.id, body.game, score, Date.now()).run();
+    await logAdmin(db, admin.username, "set-score", u.username, `${body.game}: ${score}`);
+    return json(200, { ok: true });
+  }
   let detail = "";
   if (action === "ban") await db.batch([
     db.prepare(`UPDATE users SET banned = 1 WHERE id = ?1`).bind(u.id),
@@ -333,13 +445,15 @@ async function adminAction(db, admin, body) {
   }
   if (action === "rename") {
     const name = typeof body.newName === "string" ? body.newName.trim() : "";
-    const problem = usernameProblem(name);
+    const problem = usernameProblem(name) || extraNameProblem(await siteSettings(db), name);
     if (problem) return json(400, { error: problem });
     if (name.toLowerCase() !== u.username_lower && await userByName(db, name)) return json(409, { error: "That username is taken." });
     await db.prepare(`UPDATE users SET username = ?2, username_lower = ?3 WHERE id = ?1`).bind(u.id, name, name.toLowerCase()).run();
     detail = `→ ${name}`;
   }
   if (action === "delete") await db.batch([
+    db.prepare(`DELETE FROM reports WHERE target_id = ?1 OR reporter_id = ?1`).bind(u.id),
+    db.prepare(`DELETE FROM notices WHERE user_id = ?1`).bind(u.id),
     db.prepare(`DELETE FROM best_scores WHERE user_id = ?1`).bind(u.id),
     db.prepare(`DELETE FROM sessions WHERE user_id = ?1`).bind(u.id),
     db.prepare(`DELETE FROM codes WHERE user_id = ?1`).bind(u.id),
@@ -387,7 +501,7 @@ async function handleApi(req, env, url) {
           (SELECT count(*) FROM best_scores o JOIN users ou ON ou.id = o.user_id WHERE o.game = b.game AND o.score > b.score AND ou.banned = 0) + 1 AS rank
           FROM best_scores b WHERE b.user_id = ?1`).bind(u.id).all();
       const scores = Object.fromEntries(results.map(r => [r.game, { score: r.score, rank: r.rank }]));
-      return json(200, { user: publicUser(u), scores, badges: badgeList(u), ...(isAdmin(u) ? { admin: true } : {}) });
+      return json(200, { user: publicUser(u), scores, badges: badgeList(u), special: specialList(u), ...(isAdmin(u) ? { admin: true } : {}) });
     }
 
     if (route === "GET /api/community") {
@@ -397,7 +511,9 @@ async function handleApi(req, env, url) {
 
     if (route === "GET /api/me") {
       const user = await currentUser(req, db);
-      return json(200, user ? { user: privateUser(user), best: await userBests(db, user.id), badges: badgeList(user) } : { user: null });
+      if (!user) return json(200, { user: null });
+      const notices = (await db.prepare(`SELECT id, text, at FROM notices WHERE user_id = ?1 AND seen = 0 ORDER BY id`).bind(user.id).all()).results;
+      return json(200, { user: privateUser(user), best: await userBests(db, user.id), badges: badgeList(user), special: specialList(user), notices });
     }
 
     if (url.pathname.startsWith("/api/admin/") && req.method === "GET") {
@@ -445,7 +561,7 @@ async function handleApi(req, env, url) {
         const r = await useCode(db, 0, purpose, String(body.code), email);
         if (r !== "ok") return json(400, { error: r });
       } else {
-        const problem = usernameProblem(username) || passwordProblem(password) || (email && emailProblem(email));
+        const problem = usernameProblem(username) || extraNameProblem(await siteSettings(db), username) || passwordProblem(password) || (email && emailProblem(email));
         if (problem) return json(400, { error: problem });
       }
       const user = await db.prepare(`INSERT INTO users (username, username_lower, pass_hash, created_at, email, email_verified) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -517,7 +633,7 @@ async function handleApi(req, env, url) {
       const { game } = body;
       const score = Number(body.score);
       if (!(game in SCORED_GAMES)) return json(400, { error: "That game doesn't have a leaderboard." });
-      if (!Number.isInteger(score) || score < 0 || score > SCORED_GAMES[game]) return json(400, { error: "That score doesn't look right." });
+      if (!Number.isInteger(score) || score < 0 || score > capFor(await siteSettings(db), game)) return json(400, { error: "That score doesn't look right." });
       const prev = await db.prepare(`SELECT score FROM best_scores WHERE user_id = ?1 AND game = ?2`).bind(user.id, game).first();
       const newBest = !prev || score > prev.score;
       if (newBest) await db.prepare(`INSERT INTO best_scores (user_id, game, score, updated_at) VALUES (?1, ?2, ?3, ?4)
@@ -584,6 +700,23 @@ async function handleApi(req, env, url) {
       return json(200, { ok: true });
     }
 
+    if (route === "POST /api/report") {
+      if (await limited(db, `report:${user.id}`, 5, 3_600_000)) return json(429, { error: "You've sent a lot of reports. Try again later." });
+      const target = typeof body.username === "string" && NAME_RE.test(body.username) ? await userByName(db, body.username) : null;
+      if (!target) return json(404, { error: "No player with that name." });
+      if (target.id === user.id) return json(400, { error: "You can't report yourself." });
+      if (!REPORT_REASONS.includes(body.reason)) return json(400, { error: "Pick a reason." });
+      const dupe = await db.prepare(`SELECT id FROM reports WHERE reporter_id = ?1 AND target_id = ?2 AND status = 'open'`).bind(user.id, target.id).first();
+      if (!dupe) await db.prepare(`INSERT INTO reports (at, reporter_id, target_id, reason, details) VALUES (?1, ?2, ?3, ?4, ?5)`)
+        .bind(Date.now(), user.id, target.id, body.reason, String(body.details || "").slice(0, 300)).run();
+      return json(200, { ok: true });
+    }
+
+    if (route === "POST /api/notices/seen") {
+      await db.prepare(`UPDATE notices SET seen = 1 WHERE user_id = ?1`).bind(user.id).run();
+      return json(200, { ok: true });
+    }
+
     if (route === "POST /api/badges") {
       if (await limited(db, `badges:${user.id}`, 20, 60_000)) return json(429, { error: "Slow down." });
       const ids = body.badges;
@@ -602,6 +735,8 @@ async function handleApi(req, env, url) {
         db.prepare(`DELETE FROM best_scores WHERE user_id = ?1`).bind(user.id),
         db.prepare(`DELETE FROM sessions WHERE user_id = ?1`).bind(user.id),
         db.prepare(`DELETE FROM codes WHERE user_id = ?1`).bind(user.id),
+        db.prepare(`DELETE FROM reports WHERE target_id = ?1 OR reporter_id = ?1`).bind(user.id),
+        db.prepare(`DELETE FROM notices WHERE user_id = ?1`).bind(user.id),
         db.prepare(`DELETE FROM users WHERE id = ?1`).bind(user.id),
       ]);
       return json(200, { ok: true }, { "Set-Cookie": sessionCookie(url, "", 0) });

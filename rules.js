@@ -33,3 +33,6 @@ export function passwordProblem(pw) {
 
 export const BADGE_RE = /^[a-z0-9-]{1,24}$/;
 export const NAME_RE = /^[A-Za-z0-9_]{3,16}$/;
+// Badges only admins can give (stored separately so players can't give them to themselves)
+export const SPECIAL_BADGES = ["vip", "champ", "og", "helper", "creator"];
+export const REPORT_REASONS = ["name", "cheating", "harassment", "other"];

@@ -115,4 +115,9 @@ Signing up with an admin username emails a code to `ADMIN_EMAIL` first, so only 
 Site controls in the panel: maintenance mode (pages listed in `run_worker_first` show a "be right back"
 page to everyone but admins), an announcement banner, sign-ups on/off, leaderboards on/off, reset a
 leaderboard, and sign everyone out. Settings live in the D1 `settings` table.
+More tabs: **Reports** (players report each other from profiles; resolve or dismiss), **Games** (hide,
+feature or re-tag any game, pick the game of the day), per-player **special badges** (VIP, Tournament
+Champion, OG, Helper, Creator), **messages** that pop up next time a player visits, private admin notes,
+set a score by hand, a username word filter, per-game score limits, top players, a searchable log and a
+backup download (`/api/admin/export`: usernames, scores and badges, never emails or passwords).
 Admin features run on Cloudflare only.

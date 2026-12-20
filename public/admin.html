@@ -96,6 +96,36 @@
   textarea { width: 100%; margin: 4px 0 4px; padding: 10px 12px; border-radius: 11px; border: 1px solid var(--border); background: rgba(255,255,255,.04); color: var(--text); font: inherit; resize: vertical; outline: none; }
   textarea:focus { border-color: var(--accent); }
   @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } .hide-sm { display: none; } h1 { font-size: 1.6rem; } }
+  .tabs { display: flex; gap: 6px; overflow-x: auto; padding: 4px; margin-bottom: 20px; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; position: sticky; top: 66px; z-index: 4; backdrop-filter: blur(16px); }
+  .tab { flex-shrink: 0; padding: 9px 14px; border-radius: 12px; border: 0; background: none; color: var(--muted); cursor: pointer; font: 600 .9rem inherit; font-family: inherit; position: relative; }
+  .tab:hover { color: var(--text); }
+  .tab.on { background: var(--accent); color: #fff; }
+  .tab .n { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 6px; border-radius: 99px; background: #ef4444; color: #fff; font-size: .7rem; line-height: 18px; text-align: center; }
+  .pane { display: none; }
+  .pane.on { display: block; animation: fade .25s; }
+  @keyframes fade { from { opacity: 0; transform: translateY(6px); } }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { padding: 7px 12px; border-radius: 99px; border: 1px solid var(--border); background: var(--panel); color: var(--text); cursor: pointer; font: 600 .82rem inherit; font-family: inherit; }
+  .chip.on { background: linear-gradient(135deg, rgba(245,158,11,.35), rgba(139,92,246,.35)); border-color: rgba(245,158,11,.6); }
+  .sub { font-size: .78rem; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--muted); margin: 18px 0 8px; }
+  .inline { display: flex; gap: 8px; flex-wrap: wrap; }
+  .inline input, .inline select { padding: 9px 12px; border-radius: 10px; border: 1px solid var(--border); background: rgba(255,255,255,.04); color: var(--text); font: inherit; outline: none; min-width: 0; }
+  .inline input { flex: 1; }
+  .rep { padding: 14px; border: 1px solid var(--border); border-radius: 14px; margin-bottom: 10px; background: rgba(255,255,255,.02); }
+  .rep .top { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .rep q { display: block; margin: 8px 0; color: var(--text); quotes: none; padding: 8px 12px; border-left: 3px solid var(--accent); background: rgba(255,255,255,.03); border-radius: 0 8px 8px 0; overflow-wrap: anywhere; }
+  .rep .btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .gtable select { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: rgba(255,255,255,.04); color: var(--text); font: inherit; font-size: .85rem; }
+  .gtable input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
+  .gtable tr.hid td:first-child { opacity: .45; text-decoration: line-through; }
+  .savebar { position: sticky; bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 14px; padding: 12px 14px; border-radius: 14px;
+             background: color-mix(in srgb, var(--accent) 22%, #0e0c18); border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); }
+  .btn.primary { background: #fff; color: #000; border-color: #fff; }
+  .notes { width: 100%; min-height: 70px; }
+  .kv { display: grid; grid-template-columns: 1fr 160px; gap: 8px; align-items: center; }
+  .kv input { padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border); background: rgba(255,255,255,.04); color: var(--text); font: inherit; text-align: right; }
+  .kv span small { color: var(--muted); display: block; font-size: .75rem; }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
@@ -112,6 +142,7 @@
 <script type="module">
   import { games } from "/js/games.js";
   import { account, api, GAME_NAMES } from "/js/account.js";
+  import { SPECIAL } from "/js/progress.js";
 
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -119,111 +150,144 @@
   const when = t => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }); };
   const ago = t => { const m = Math.round((Date.now() - new Date(t)) / 60000); return m < 1 ? "just now" : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
   const gname = g => GAME_NAMES[g] || g;
+  const GSLUGS = Object.keys(GAME_NAMES);
   const themes = [["#8b5cf6","#22d3ee"],["#ec4899","#f97316"],["#22c55e","#06b6d4"],["#3b82f6","#a855f7"],
                   ["#ef4444","#f59e0b"],["#14b8a6","#84cc16"],["#f43f5e","#8b5cf6"],["#e5e7eb","#9ca3af"]];
   try { const t = themes[JSON.parse(localStorage.getItem("nyxar_theme")) || 0] || themes[0];
         document.documentElement.style.setProperty("--accent", t[0]); document.documentElement.style.setProperty("--accent2", t[1]); } catch {}
-  let tt; const toast = m => { $("toast").textContent = m; $("toast").classList.add("show"); clearTimeout(tt); tt = setTimeout(() => $("toast").classList.remove("show"), 2400); };
+  let tt; const toast = m => { $("toast").textContent = m; $("toast").classList.add("show"); clearTimeout(tt); tt = setTimeout(() => $("toast").classList.remove("show"), 2600); };
   window.__nyxarToast = toast;
 
-  const ui = { q: "", filter: "", page: 0, board: Object.keys(GAME_NAMES)[0] };
-  const ACTION_TEXT = { site: "Changed site settings", "reset-board": "Reset leaderboard", "signout-all": "Signed everyone out", ban: "Banned", unban: "Unbanned", signout: "Signed out", "remove-score": "Removed score", rename: "Renamed", "clear-badges": "Cleared badges", delete: "Deleted", "admin-created": "Admin account created" };
+  const ui = { tab: (location.hash.slice(1) || "overview"), q: "", filter: "", page: 0, board: GSLUGS[0], repStatus: "open", site: null, log: [] };
+  const REASONS = { name: "Bad username", cheating: "Cheating", harassment: "Bullying", other: "Other" };
+  const ACTION_TEXT = { site: "Changed site settings", "reset-board": "Reset leaderboard", "signout-all": "Signed everyone out", games: "Changed games",
+    filter: "Changed word filter", caps: "Changed score limits", report: "Updated report", note: "Edited note", "special-give": "Gave badge", "special-take": "Took badge",
+    notice: "Sent message", "set-score": "Set score", ban: "Banned", unban: "Unbanned", signout: "Signed out", "remove-score": "Removed score", rename: "Renamed",
+    "clear-badges": "Cleared badges", delete: "Deleted", "admin-created": "Admin account created" };
+  const TABS = [["overview", "📊 Overview"], ["players", "👥 Players"], ["reports", "🚩 Reports"], ["boards", "🏆 Leaderboards"], ["games", "🎮 Games"], ["site", "⚙️ Site"], ["log", "📜 Log"]];
 
-  async function act(action, username, extra = {}) {
-    try { await api("/api/admin/action", { action, username, ...extra }); toast(`✅ ${ACTION_TEXT[action]}: ${username}`); return true; }
+  async function act(action, extra = {}, okMsg) {
+    try { const r = await api("/api/admin/action", { action, ...extra }); if (okMsg !== false) toast(okMsg || `✅ ${ACTION_TEXT[action] || "Done"}${extra.username ? `: ${extra.username}` : ""}`); return r || true; }
     catch (e) { toast(`⚠️ ${e.message}`); return false; }
   }
 
   function shell() {
     $("out").innerHTML = `
-      <h1>Admin panel</h1><p class="lead">Manage players, scores, leaderboards and the whole site.</p>
-      <div class="card site" id="siteCard">
-        <h2>Site controls <span id="siteState" class="state"></span></h2>
-        <div class="sw-row">
-          <div><b>🛠️ Maintenance mode</b><small>Takes the site offline for everyone except admins. They see a "be right back" page.</small></div>
-          <label class="sw"><input type="checkbox" id="swMaint"><span></span></label>
+      <h1>Admin panel</h1><p class="lead">Run nyxar.cloud: players, reports, leaderboards, games and site settings.</p>
+      <nav class="tabs" id="tabs">${TABS.map(([k, v]) => `<button class="tab" data-tab="${k}">${v}${k === "reports" ? `<span class="n" id="repN" hidden></span>` : ""}</button>`).join("")}</nav>
+
+      <section class="pane" data-pane="overview">
+        <div class="tiles" id="tiles"></div>
+        <div class="grid2">
+          <div class="card"><h2>New players<small>last 14 days</small></h2><div class="chart" id="chart"></div></div>
+          <div class="card"><h2>Top players<small>#1 spots · boards</small></h2><div class="scroll"><table id="top"></table></div></div>
         </div>
-        <textarea id="maintMsg" maxlength="300" rows="2" placeholder="Optional message for the maintenance page, e.g. Back at 5pm with new games!"></textarea>
-        <div class="sw-row"><div><b>📝 Sign-ups open</b><small>Let new players create accounts.</small></div><label class="sw"><input type="checkbox" id="swSignups"><span></span></label></div>
-        <div class="sw-row"><div><b>🏆 Leaderboards on</b><small>Save new scores. Turn off to pause all boards.</small></div><label class="sw"><input type="checkbox" id="swScores"><span></span></label></div>
-        <h2 style="margin-top:18px">📣 Announcement banner<small>shows at the top of every page</small></h2>
-        <div class="tools"><input id="bannerText" maxlength="200" placeholder="e.g. New game: Snake is out now!">
-          <select id="bannerLevel"><option value="info">📣 Info</option><option value="party">🎉 Party</option><option value="warn">⚠️ Warning</option></select>
-          <button class="btn" id="bannerSave">Show</button><button class="btn" id="bannerClear">Clear</button></div>
-        <h2 style="margin-top:18px">⚠️ Danger zone</h2>
-        <div class="tools"><select id="resetGame">${Object.keys(GAME_NAMES).map(g => `<option value="${g}">${esc(gname(g))}</option>`).join("")}</select>
-          <button class="btn red" id="resetBoard">Reset this leaderboard</button>
-          <button class="btn red" id="signoutAll">Sign everyone out</button></div>
-      </div>
-      <div class="tiles" id="tiles"></div>
-      <div class="grid2">
-        <div class="card"><h2>New players<small>last 14 days</small></h2><div class="chart" id="chart"></div></div>
-        <div class="card"><h2>Games</h2><div class="scroll"><table id="games"></table></div></div>
-      </div>
-      <div class="card"><h2>Players<small id="ptotal"></small></h2>
+        <div class="grid2">
+          <div class="card"><h2>Games</h2><div class="scroll"><table id="games"></table></div></div>
+          <div class="card"><h2>Newest players</h2><div class="scroll"><table id="recent"></table></div></div>
+        </div>
+      </section>
+
+      <section class="pane" data-pane="players"><div class="card"><h2>Players<small id="ptotal"></small></h2>
         <form class="tools" id="pfind"><input name="q" placeholder="Search usernames…" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false">
           <select name="filter"><option value="">Everyone</option><option value="banned">Banned</option><option value="email">Has email</option></select>
           <button class="btn">Search</button></form>
-        <div class="scroll"><table id="players"></table></div>
-        <div class="pager" id="pager"></div></div>
-      <div class="card"><h2>Leaderboard moderation<select id="boardSel" class="btn">${Object.keys(GAME_NAMES).map(g => `<option value="${g}">${esc(gname(g))}</option>`).join("")}</select></h2>
-        <div class="scroll"><table id="board"></table></div></div>
-      <div class="card"><h2>Activity log<small>admin actions</small></h2><div class="scroll"><table class="log" id="log"></table></div></div>`;
+        <div class="scroll"><table id="players"></table></div><div class="pager" id="pager"></div></div></section>
+
+      <section class="pane" data-pane="reports"><div class="card"><h2>Reports
+          <span class="chips" id="repTabs"><button class="chip" data-rs="open">Open</button><button class="chip" data-rs="resolved">Resolved</button><button class="chip" data-rs="dismissed">Dismissed</button></span></h2>
+        <div id="reports"></div></div></section>
+
+      <section class="pane" data-pane="boards"><div class="card"><h2>Leaderboard moderation<select id="boardSel" class="btn">${GSLUGS.map(g => `<option value="${g}">${esc(gname(g))}</option>`).join("")}</select></h2>
+        <div class="scroll"><table id="board"></table></div></div></section>
+
+      <section class="pane" data-pane="games"><div class="card"><h2>Games on the home page<small>changes show for everyone after you save</small></h2>
+        <div class="tools"><label class="muted" style="align-self:center">📅 Game of the day</label><select id="gotdSel"><option value="">Automatic (changes daily)</option>${games.map(g => `<option>${esc(g.name)}</option>`).join("")}</select>
+          <input id="gfind" placeholder="Filter games…" autocomplete="off"></div>
+        <div class="scroll"><table class="gtable" id="gtable"></table></div>
+        <div class="savebar"><span class="muted" id="gdirty">No changes</span><button class="btn primary" id="gsave">Save games</button></div></div></section>
+
+      <section class="pane" data-pane="site">
+        <div class="card site" id="siteCard">
+          <h2>Site controls <span id="siteState" class="state"></span></h2>
+          <div class="sw-row"><div><b>🛠️ Maintenance mode</b><small>Takes the site offline for everyone except admins. They see a "be right back" page.</small></div><label class="sw"><input type="checkbox" id="swMaint"><span></span></label></div>
+          <textarea id="maintMsg" maxlength="300" rows="2" placeholder="Optional message for the maintenance page, e.g. Back at 5pm with new games!"></textarea>
+          <div class="sw-row"><div><b>📝 Sign-ups open</b><small>Let new players create accounts.</small></div><label class="sw"><input type="checkbox" id="swSignups"><span></span></label></div>
+          <div class="sw-row"><div><b>🏆 Leaderboards on</b><small>Save new scores. Turn off to pause all boards.</small></div><label class="sw"><input type="checkbox" id="swScores"><span></span></label></div>
+          <div class="sub">📣 Announcement banner</div>
+          <div class="tools"><input id="bannerText" maxlength="200" placeholder="e.g. New game: Snake is out now!">
+            <select id="bannerLevel"><option value="info">📣 Info</option><option value="party">🎉 Party</option><option value="warn">⚠️ Warning</option></select>
+            <button class="btn" id="bannerSave">Show</button><button class="btn" id="bannerClear">Clear</button></div>
+        </div>
+        <div class="grid2">
+          <div class="card"><h2>🚫 Username filter<small>on top of the built-in one</small></h2>
+            <p class="muted" style="font-size:.85rem;margin-bottom:8px">One word per line. New usernames (and renames) containing these are blocked. Letters and numbers only.</p>
+            <textarea id="words" rows="7" placeholder="badword&#10;anotherword"></textarea>
+            <button class="btn primary" id="wordsSave" style="margin-top:8px">Save filter</button></div>
+          <div class="card"><h2>🎯 Score limits<small>highest believable score</small></h2>
+            <p class="muted" style="font-size:.85rem;margin-bottom:10px">Scores above these are rejected. Leave blank for the default.</p>
+            <div class="kv" id="caps"></div><button class="btn primary" id="capsSave" style="margin-top:10px">Save limits</button></div>
+        </div>
+        <div class="card"><h2>💾 Backup &amp; ⚠️ danger zone</h2>
+          <div class="tools"><a class="btn" href="/api/admin/export" download>⬇️ Download backup (players + scores)</a></div>
+          <p class="muted" style="font-size:.8rem;margin:-4px 0 14px">Emails and passwords are never included.</p>
+          <div class="tools"><select id="resetGame">${GSLUGS.map(g => `<option value="${g}">${esc(gname(g))}</option>`).join("")}</select>
+            <button class="btn red" id="resetBoard">Reset this leaderboard</button><button class="btn red" id="signoutAll">Sign everyone out</button></div></div>
+      </section>
+
+      <section class="pane" data-pane="log"><div class="card"><h2>Activity log<input id="logq" class="btn" style="text-align:left;cursor:text" placeholder="Search log…"></h2>
+        <div class="scroll"><table class="log" id="log"></table></div></div></section>`;
+    $("tabs").onclick = e => { const t = e.target.closest("[data-tab]"); if (t) showTab(t.dataset.tab); };
     $("pfind").onsubmit = e => { e.preventDefault(); ui.q = e.target.q.value.trim(); ui.filter = e.target.filter.value; ui.page = 0; loadPlayers(); };
     $("boardSel").onchange = e => { ui.board = e.target.value; loadBoard(); };
+    $("repTabs").onclick = e => { const c = e.target.closest("[data-rs]"); if (c) { ui.repStatus = c.dataset.rs; loadReports(); } };
+    $("logq").oninput = drawLog;
+    $("gfind").oninput = drawGames;
+    $("gotdSel").onchange = markDirty;
+    $("gsave").onclick = saveGames;
     $("out").addEventListener("click", onClick);
-    const setSite = async (settings, msg) => {
-      try { const r = await api("/api/admin/action", { action: "site", settings }); drawSite(r.site); toast(msg); loadOverview(); }
-      catch (e) { toast(`⚠️ ${e.message}`); loadOverview(); }
-    };
-    $("swMaint").onchange = e => {
-      const on = e.target.checked;
-      if (on && !confirm("Turn on maintenance mode? Everyone except admins will see a \"be right back\" page until you turn it off.")) { e.target.checked = false; return; }
-      setSite({ maintenance: on, maintenanceMessage: $("maintMsg").value }, on ? "🛠️ Maintenance mode is ON" : "🟢 Site is back online");
-    };
-    $("maintMsg").onchange = () => setSite({ maintenanceMessage: $("maintMsg").value }, "Saved maintenance message");
-    $("swSignups").onchange = e => setSite({ signups: e.target.checked }, e.target.checked ? "📝 Sign-ups opened" : "⏸️ Sign-ups closed");
-    $("swScores").onchange = e => setSite({ scores: e.target.checked }, e.target.checked ? "🏆 Leaderboards on" : "⏸️ Leaderboards paused");
-    $("bannerSave").onclick = () => { if (!$("bannerText").value.trim()) return toast("Type a message first"); setSite({ banner: $("bannerText").value.trim(), bannerLevel: $("bannerLevel").value }, "📣 Banner is showing"); };
-    $("bannerClear").onclick = () => { $("bannerText").value = ""; setSite({ banner: "" }, "Banner cleared"); };
-    $("resetBoard").onclick = async () => {
-      const g = $("resetGame").value;
-      if (prompt(`This deletes EVERY score on the ${gname(g)} leaderboard. It can't be undone.\n\nType RESET to confirm:`) !== "RESET") return toast("Not reset");
-      try { const r = await api("/api/admin/action", { action: "reset-board", game: g }); toast(`🧹 ${gname(g)} board reset (${r.removed} scores)`); refresh(); } catch (e) { toast(`⚠️ ${e.message}`); }
-    };
-    $("signoutAll").onclick = async () => {
-      if (!confirm("Sign out every player on every device? (You stay signed in.)")) return;
-      try { const r = await api("/api/admin/action", { action: "signout-all" }); toast(`👋 Signed out ${r.removed} sessions`); refresh(); } catch (e) { toast(`⚠️ ${e.message}`); }
-    };
+    wireSite();
+    showTab(TABS.some(t => t[0] === ui.tab) ? ui.tab : "overview");
   }
 
-  function drawSite(site) {
-    $("swMaint").checked = site.maintenance; $("swSignups").checked = site.signups; $("swScores").checked = site.scores;
-    if (document.activeElement !== $("maintMsg")) $("maintMsg").value = site.maintenanceMessage || "";
-    if (document.activeElement !== $("bannerText")) $("bannerText").value = site.banner || "";
-    $("bannerLevel").value = site.bannerLevel || "info";
-    $("siteState").className = `state ${site.maintenance ? "down" : "up"}`;
-    $("siteState").textContent = site.maintenance ? "🔴 Maintenance mode" : "🟢 Site is live";
-    $("siteCard").classList.toggle("down", site.maintenance);
+  function showTab(k) {
+    ui.tab = k; history.replaceState(null, "", `#${k}`);
+    document.querySelectorAll("[data-tab]").forEach(t => t.classList.toggle("on", t.dataset.tab === k));
+    document.querySelectorAll("[data-pane]").forEach(p => p.classList.toggle("on", p.dataset.pane === k));
+    ({ overview: loadOverview, players: loadPlayers, reports: loadReports, boards: loadBoard, games: loadGames, site: loadOverview, log: loadOverview })[k]().catch(e => toast(e.message));
   }
+
+  /* ---------- Overview ---------- */
   async function loadOverview() {
-    const d = await api("/api/admin/overview");
-    drawSite(d.site);
+    const [d, top] = await Promise.all([api("/api/admin/overview"), api("/api/admin/top")]);
+    ui.site = d.site; ui.log = d.log;
+    drawSite(d.site); drawLog(); drawCaps(d.site);
+    $("repN").hidden = !d.counts.reports; $("repN").textContent = d.counts.reports;
     const c = d.counts;
-    $("tiles").innerHTML = [["Players", c.players], ["New this week", c.week], ["New today", c.today], ["Checked emails", c.emails],
+    $("tiles").innerHTML = [["Players", c.players], ["New this week", c.week], ["New today", c.today], ["Open reports", c.reports], ["Checked emails", c.emails],
       ["Banned", c.banned], ["Leaderboard scores", c.scores], ["Signed in now", c.sessions]]
       .map(([k, v]) => `<div class="tile"><b>${fmt(v)}</b><span>${k}</span></div>`).join("");
     const days = []; for (let i = 13; i >= 0; i--) { const k = new Date(Date.now() - i * 86400_000).toISOString().slice(0, 10); days.push([k, (d.days.find(x => x.d === k) || {}).n || 0]); }
     const max = Math.max(1, ...days.map(x => x[1]));
     $("chart").innerHTML = days.map(([k, n]) => `<div title="${k}: ${n}"><span>${n || ""}</span><i style="height:${n / max * 100}%"></i><span>${k.slice(8)}</span></div>`).join("");
     const byGame = Object.fromEntries(d.games.map(g => [g.game, g]));
-    $("games").innerHTML = `<tr><th>Game</th><th class="num">Players</th><th class="num">Top score</th><th></th></tr>` + Object.keys(GAME_NAMES).map(g =>
+    $("games").innerHTML = `<tr><th>Game</th><th class="num">Players</th><th class="num">Top score</th><th></th></tr>` + GSLUGS.map(g =>
       `<tr><td>${esc(gname(g))}</td><td class="num">${fmt(byGame[g]?.players)}</td><td class="num">${fmt(byGame[g]?.top)}</td><td class="num"><button class="btn" data-board="${g}">Moderate</button></td></tr>`).join("");
-    $("log").innerHTML = d.log.length ? `<tr><th>When</th><th>Admin</th><th>Action</th><th>Player</th><th class="hide-sm">Detail</th></tr>` + d.log.map(l =>
+    $("top").innerHTML = top.players.length ? `<tr><th>#</th><th>Player</th><th class="num">🥇</th><th class="num">Boards</th></tr>` + top.players.map((p, i) =>
+      `<tr><td class="muted">${i + 1}</td><td><a class="u" data-manage="${esc(p.username)}" href="#">${esc(p.username)}</a></td><td class="num">${p.firsts}</td><td class="num">${p.boards}</td></tr>`).join("")
+      : `<tr><td class="empty">No scores yet.</td></tr>`;
+    $("recent").innerHTML = d.recent.length ? d.recent.map(u => `<tr><td><a class="u" data-manage="${esc(u.username)}" href="#">${esc(u.username)}</a></td><td class="num muted">${ago(u.created_at)}</td></tr>`).join("")
+      : `<tr><td class="empty">No players yet.</td></tr>`;
+  }
+  function drawLog() {
+    const q = ($("logq").value || "").toLowerCase();
+    const rows = ui.log.filter(l => !q || `${l.admin} ${l.action} ${ACTION_TEXT[l.action] || ""} ${l.target} ${l.detail}`.toLowerCase().includes(q));
+    $("log").innerHTML = rows.length ? `<tr><th>When</th><th>Admin</th><th>Action</th><th>Player</th><th class="hide-sm">Detail</th></tr>` + rows.map(l =>
       `<tr><td class="muted">${ago(l.at)}</td><td>${esc(l.admin)}</td><td>${esc(ACTION_TEXT[l.action] || l.action)}</td><td>${esc(l.target)}</td><td class="muted hide-sm">${esc(l.detail)}</td></tr>`).join("")
-      : `<tr><td class="empty">Nothing yet.</td></tr>`;
+      : `<tr><td class="empty">Nothing here.</td></tr>`;
   }
 
+  /* ---------- Players ---------- */
   async function loadPlayers() {
     const d = await api(`/api/admin/users?q=${encodeURIComponent(ui.q)}&filter=${ui.filter}&page=${ui.page}`);
     $("ptotal").textContent = `${fmt(d.total)} found`;
@@ -238,73 +302,210 @@
     $("pager").innerHTML = pages > 1 ? `<button class="btn" data-page="-1" ${ui.page ? "" : "disabled"}>← Newer</button><span>Page ${ui.page + 1} of ${pages}</span><button class="btn" data-page="1" ${ui.page + 1 < pages ? "" : "disabled"}>Older →</button>` : "";
   }
 
-  async function loadBoard() {
-    $("boardSel").value = ui.board;
-    const d = await api(`/api/leaderboard?game=${ui.board}&limit=50`);
-    $("board").innerHTML = d.entries.length ? `<tr><th>#</th><th>Player</th><th class="num">Score</th><th class="hide-sm">When</th><th></th></tr>` + d.entries.map(e =>
-      `<tr><td class="muted">${e.rank}</td><td><a class="u" href="/profile.html?u=${encodeURIComponent(e.username)}" target="_blank">${esc(e.username)}</a></td>
-        <td class="num">${fmt(e.score)}</td><td class="muted hide-sm">${ago(e.at)}</td>
-        <td class="num"><button class="btn red" data-rmscore="${esc(e.username)}" data-game="${ui.board}">Remove</button></td></tr>`).join("")
-      : `<tr><td class="empty">No scores on this board yet.</td></tr>`;
-  }
-
   async function manage(name) {
     $("sheet").innerHTML = `<div class="empty">Loading…</div>`; $("modal").classList.add("open");
     let d; try { d = await api(`/api/admin/user?u=${encodeURIComponent(name)}`); } catch (e) { $("sheet").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
     const u = d.user;
+    $("sheet").dataset.user = u.username;
     $("sheet").innerHTML = `
       <h3><span>${esc(u.username)}${u.admin ? `<span class="pill adm">admin</span>` : ""}${u.banned ? `<span class="pill ban">banned</span>` : ""}</span><button class="btn" data-close>✕</button></h3>
       <div class="meta">Joined ${when(u.since)} · ${u.email ? `Email ${esc(u.email)} ${u.emailVerified ? "(checked)" : "(not checked)"}` : "No email"} · ${u.badges.length} badges<br>
         <a href="/profile.html?u=${encodeURIComponent(u.username)}" target="_blank" style="color:var(--accent2)">View public profile ↗</a></div>
-      <table>${d.scores.length ? `<tr><th>Game</th><th class="num">Score</th><th class="num">Rank</th><th></th></tr>` + d.scores.map(s =>
-        `<tr><td>${esc(gname(s.game))}</td><td class="num">${fmt(s.score)}</td><td class="num">#${s.rank}</td>
+
+      <div class="sub">Scores</div>
+      <table>${d.scores.length ? d.scores.map(s =>
+        `<tr><td>${esc(gname(s.game))}</td><td class="num">${fmt(s.score)}</td><td class="num muted">#${s.rank}</td>
           <td class="num">${u.admin ? "" : `<button class="btn red" data-rmscore="${esc(u.username)}" data-game="${esc(s.game)}">Remove</button>`}</td></tr>`).join("")
-        : `<tr><td class="empty">No leaderboard scores.</td></tr>`}</table>
-      ${u.admin ? `<p class="meta" style="margin-top:16px">Admin accounts can't be changed from here.</p>` : `<div class="actions">
+        : `<tr><td class="muted">No leaderboard scores.</td></tr>`}</table>
+      <form class="inline" id="setScore" style="margin-top:8px"><select name="game">${GSLUGS.map(g => `<option value="${g}">${esc(gname(g))}</option>`).join("")}</select>
+        <input name="score" type="number" min="0" step="1" placeholder="Score" required><button class="btn">Set score</button></form>
+
+      <div class="sub">Special badges</div>
+      <div class="chips">${Object.entries(SPECIAL).map(([id, b]) => `<button class="chip ${u.special.includes(id) ? "on" : ""}" data-special="${id}" title="${esc(b.desc)}">${b.icon} ${esc(b.name)}</button>`).join("")}</div>
+
+      <div class="sub">Send a message</div>
+      <form class="inline" id="notice"><input name="text" maxlength="500" placeholder="Pops up next time they open nyxar" required><button class="btn">Send</button></form>
+      ${d.notices.length ? `<div class="muted" style="font-size:.8rem;margin-top:6px">${d.notices.map(n => `${n.seen ? "✓ Seen" : "• Not seen yet"}: ${esc(n.text.slice(0, 70))}`).join("<br>")}</div>` : ""}
+
+      <div class="sub">Private notes (admins only)</div>
+      <textarea class="notes" id="noteBox" maxlength="1000" placeholder="e.g. Warned about name on Dec 20">${esc(u.note)}</textarea>
+      <button class="btn" id="noteSave">Save note</button>
+
+      ${d.reports.length ? `<div class="sub">Reports about this player (${d.reports.length})</div>` + d.reports.map(r =>
+        `<div class="muted" style="font-size:.82rem;margin-bottom:6px">${r.status === "open" ? "🔴" : "⚪"} ${esc(REASONS[r.reason] || r.reason)} by ${esc(r.reporter || "deleted")} · ${ago(r.at)}${r.details ? `: “${esc(r.details)}”` : ""}</div>`).join("") : ""}
+
+      ${u.admin ? `<p class="meta" style="margin-top:16px">Admin accounts can't be banned, renamed or deleted.</p>` : `<div class="sub">Actions</div><div class="actions">
         <button class="btn" data-do="signout">Sign out everywhere</button>
         <button class="btn" data-do="rename">Rename</button>
         <button class="btn" data-do="clear-badges">Clear badges</button>
         <button class="btn red" data-do="remove-all">Remove all scores</button>
         <button class="btn red" data-do="${u.banned ? "unban" : "ban"}">${u.banned ? "Unban" : "Ban"}</button>
         <button class="btn red" data-do="delete">Delete account</button></div>`}`;
-    $("sheet").dataset.user = u.username;
+    $("setScore").onsubmit = async e => { e.preventDefault(); const f = e.target;
+      if (!confirm(`Set ${u.username}'s ${gname(f.game.value)} score to ${fmt(f.score.value)}?`)) return;
+      if (await act("set-score", { username: u.username, game: f.game.value, score: Number(f.score.value) })) manage(u.username); };
+    $("notice").onsubmit = async e => { e.preventDefault(); if (await act("notice", { username: u.username, text: e.target.text.value }, "📬 Message sent")) manage(u.username); };
+    $("noteSave").onclick = () => act("note", { username: u.username, note: $("noteBox").value }, "📝 Note saved");
   }
 
+  /* ---------- Reports ---------- */
+  async function loadReports() {
+    document.querySelectorAll("[data-rs]").forEach(c => c.classList.toggle("on", c.dataset.rs === ui.repStatus));
+    const d = await api(`/api/admin/reports?status=${ui.repStatus}`);
+    $("repN").hidden = !d.open; $("repN").textContent = d.open;
+    $("reports").innerHTML = d.reports.length ? d.reports.map(r => `
+      <div class="rep"><div class="top"><span><b>${esc(r.target)}</b>${r.target_banned ? `<span class="pill ban">banned</span>` : ""} · ${esc(REASONS[r.reason] || r.reason)}
+        ${r.open_on_target > 1 ? `<span class="pill ban">${r.open_on_target} open reports</span>` : ""}</span>
+        <span class="muted" style="font-size:.8rem">by ${esc(r.reporter || "deleted player")} · ${ago(r.at)}</span></div>
+        ${r.details ? `<q>${esc(r.details)}</q>` : ""}
+        <div class="btns"><button class="btn" data-manage="${esc(r.target)}">Manage player</button>
+          ${r.status === "open" ? `<button class="btn" data-report="${r.id}" data-st="resolved">✅ Resolved</button><button class="btn" data-report="${r.id}" data-st="dismissed">Dismiss</button>`
+            : `<button class="btn" data-report="${r.id}" data-st="open">Reopen</button>`}</div></div>`).join("")
+      : `<div class="empty">${ui.repStatus === "open" ? "🎉 No open reports." : "Nothing here."}</div>`;
+  }
+
+  /* ---------- Leaderboards ---------- */
+  async function loadBoard() {
+    $("boardSel").value = ui.board;
+    const d = await api(`/api/leaderboard?game=${ui.board}&limit=100`);
+    $("board").innerHTML = d.entries.length ? `<tr><th>#</th><th>Player</th><th class="num">Score</th><th class="hide-sm">When</th><th></th></tr>` + d.entries.map(e =>
+      `<tr><td class="muted">${e.rank}</td><td><a class="u" data-manage="${esc(e.username)}" href="#">${esc(e.username)}</a></td>
+        <td class="num">${fmt(e.score)}</td><td class="muted hide-sm">${ago(e.at)}</td>
+        <td class="num"><button class="btn red" data-rmscore="${esc(e.username)}" data-game="${ui.board}">Remove</button></td></tr>`).join("")
+      : `<tr><td class="empty">No scores on this board yet.</td></tr>`;
+  }
+
+  /* ---------- Games ---------- */
+  let gstate = {}, gsaved = "";
+  async function loadGames() {
+    if (!ui.site) await loadOverview();
+    gstate = JSON.parse(JSON.stringify(ui.site.games || {}));
+    $("gotdSel").value = ui.site.gotd || "";
+    gsaved = JSON.stringify([gstate, $("gotdSel").value]);
+    drawGames(); markDirty();
+  }
+  function drawGames() {
+    const q = ($("gfind").value || "").toLowerCase();
+    $("gtable").innerHTML = `<tr><th>Game</th><th class="hide-sm">Category</th><th>Hidden</th><th>Featured</th><th>Tag</th></tr>` + games
+      .filter(g => !q || g.name.toLowerCase().includes(q) || g.cat.toLowerCase().includes(q)).map(g => {
+        const o = gstate[g.name] || {};
+        const feat = o.featured ?? !!g.featured;
+        const badge = o.badge || "";
+        return `<tr class="${o.hidden ? "hid" : ""}" data-g="${esc(g.name)}"><td>${esc(g.name)}</td><td class="muted hide-sm">${esc(g.cat)}</td>
+          <td><input type="checkbox" data-k="hidden" ${o.hidden ? "checked" : ""} aria-label="Hide ${esc(g.name)}"></td>
+          <td><input type="checkbox" data-k="featured" ${feat ? "checked" : ""} aria-label="Feature ${esc(g.name)}"></td>
+          <td><select data-k="badge"><option value="">Default${g.badge ? ` (${g.badge})` : ""}</option>${["hot", "new", "here", "cloud", "none"].map(b => `<option value="${b}" ${badge === b ? "selected" : ""}>${b === "none" ? "No tag" : b}</option>`).join("")}</select></td></tr>`;
+      }).join("");
+    $("gtable").onchange = e => {
+      const row = e.target.closest("[data-g]"); if (!row) return;
+      const name = row.dataset.g, g = games.find(x => x.name === name), k = e.target.dataset.k;
+      const o = gstate[name] = { ...(gstate[name] || {}) };
+      if (k === "hidden") { if (e.target.checked) o.hidden = true; else delete o.hidden; row.classList.toggle("hid", e.target.checked); }
+      if (k === "featured") { if (e.target.checked === !!g.featured) delete o.featured; else o.featured = e.target.checked; }
+      if (k === "badge") { if (e.target.value) o.badge = e.target.value; else delete o.badge; }
+      if (!Object.keys(o).length) delete gstate[name];
+      markDirty();
+    };
+  }
+  function markDirty() {
+    const dirty = JSON.stringify([gstate, $("gotdSel").value]) !== gsaved;
+    $("gdirty").textContent = dirty ? "You have unsaved changes" : `${Object.keys(gstate).length} game${Object.keys(gstate).length === 1 ? "" : "s"} changed from default`;
+    $("gsave").disabled = !dirty;
+  }
+  async function saveGames() {
+    if (await act("games", { games: gstate, gotd: $("gotdSel").value }, "🎮 Games saved. Live on the home page now.")) { await loadOverview(); loadGames(); }
+  }
+
+  /* ---------- Site ---------- */
+  function drawSite(site) {
+    $("swMaint").checked = site.maintenance; $("swSignups").checked = site.signups; $("swScores").checked = site.scores;
+    if (document.activeElement !== $("maintMsg")) $("maintMsg").value = site.maintenanceMessage || "";
+    if (document.activeElement !== $("bannerText")) $("bannerText").value = site.banner || "";
+    if (document.activeElement !== $("words")) $("words").value = (site.blockedWords || []).join("\n");
+    $("bannerLevel").value = site.bannerLevel || "info";
+    $("siteState").className = `state ${site.maintenance ? "down" : "up"}`;
+    $("siteState").textContent = site.maintenance ? "🔴 Maintenance mode" : "🟢 Site is live";
+    $("siteCard").classList.toggle("down", site.maintenance);
+  }
+  function drawCaps(site) {
+    if ($("caps").contains(document.activeElement)) return;
+    $("caps").innerHTML = GSLUGS.map(g => `<span>${esc(gname(g))}</span><input type="number" min="1" step="1" data-cap="${g}" value="${site.caps?.[g] ?? ""}" placeholder="default">`).join("");
+  }
+  function wireSite() {
+    const setSite = async (settings, msg) => {
+      try { const r = await api("/api/admin/action", { action: "site", settings }); ui.site = { ...ui.site, ...r.site }; drawSite(r.site); toast(msg); }
+      catch (e) { toast(`⚠️ ${e.message}`); loadOverview(); }
+    };
+    $("swMaint").onchange = e => {
+      const on = e.target.checked;
+      if (on && !confirm("Turn on maintenance mode? Everyone except admins will see a \"be right back\" page until you turn it off.")) { e.target.checked = false; return; }
+      setSite({ maintenance: on, maintenanceMessage: $("maintMsg").value }, on ? "🛠️ Maintenance mode is ON" : "🟢 Site is back online");
+    };
+    $("maintMsg").onchange = () => setSite({ maintenanceMessage: $("maintMsg").value }, "Saved maintenance message");
+    $("swSignups").onchange = e => setSite({ signups: e.target.checked }, e.target.checked ? "📝 Sign-ups opened" : "⏸️ Sign-ups closed");
+    $("swScores").onchange = e => setSite({ scores: e.target.checked }, e.target.checked ? "🏆 Leaderboards on" : "⏸️ Leaderboards paused");
+    $("bannerSave").onclick = () => { if (!$("bannerText").value.trim()) return toast("Type a message first"); setSite({ banner: $("bannerText").value.trim(), bannerLevel: $("bannerLevel").value }, "📣 Banner is showing"); };
+    $("bannerClear").onclick = () => { $("bannerText").value = ""; setSite({ banner: "" }, "Banner cleared"); };
+    $("wordsSave").onclick = async () => { const r = await act("filter", { words: $("words").value.split(/\s+/) }, false); if (r) { toast(`🚫 Filter saved (${r.words.length} words)`); loadOverview(); } };
+    $("capsSave").onclick = async () => {
+      const caps = {}; document.querySelectorAll("[data-cap]").forEach(i => { if (i.value) caps[i.dataset.cap] = Number(i.value); });
+      if (await act("caps", { caps }, "🎯 Score limits saved")) loadOverview();
+    };
+    $("resetBoard").onclick = async () => {
+      const g = $("resetGame").value;
+      if (prompt(`This deletes EVERY score on the ${gname(g)} leaderboard. It can't be undone.\n\nType RESET to confirm:`) !== "RESET") return toast("Not reset");
+      const r = await act("reset-board", { game: g }, false); if (r) { toast(`🧹 ${gname(g)} board reset (${r.removed} scores)`); loadOverview(); }
+    };
+    $("signoutAll").onclick = async () => {
+      if (!confirm("Sign out every player on every device? (You stay signed in.)")) return;
+      const r = await act("signout-all", {}, false); if (r) { toast(`👋 Signed out ${r.removed} sessions`); loadOverview(); }
+    };
+  }
+
+  /* ---------- Clicks ---------- */
   async function onClick(e) {
-    const t = e.target.closest("[data-manage],[data-page],[data-board],[data-rmscore],[data-do],[data-close]");
+    const t = e.target.closest("[data-manage],[data-page],[data-board],[data-rmscore],[data-do],[data-close],[data-report],[data-special]");
     if (!t) return;
+    if (t.tagName === "A" && t.dataset.manage) e.preventDefault();
     if (t.dataset.close !== undefined) return $("modal").classList.remove("open");
     if (t.dataset.manage) return manage(t.dataset.manage);
     if (t.dataset.page) { ui.page += +t.dataset.page; return loadPlayers(); }
-    if (t.dataset.board) { ui.board = t.dataset.board; await loadBoard(); return $("boardSel").scrollIntoView({ behavior: "smooth", block: "center" }); }
+    if (t.dataset.board) { ui.board = t.dataset.board; return showTab("boards"); }
+    if (t.dataset.report) { if (await act("report", { id: +t.dataset.report, status: t.dataset.st }, t.dataset.st === "open" ? "Reopened" : t.dataset.st === "resolved" ? "✅ Marked resolved" : "Dismissed")) loadReports(); return; }
+    const name = $("sheet").dataset.user;
+    if (t.dataset.special) {
+      const on = !t.classList.contains("on");
+      if (await act("special", { username: name, badge: t.dataset.special, on }, `${SPECIAL[t.dataset.special].icon} ${on ? "Gave" : "Took away"} ${SPECIAL[t.dataset.special].name}`)) t.classList.toggle("on", on);
+      return;
+    }
     if (t.dataset.rmscore) {
       if (!confirm(`Remove ${t.dataset.rmscore}'s ${gname(t.dataset.game)} score?`)) return;
-      if (await act("remove-score", t.dataset.rmscore, { game: t.dataset.game })) { refresh(); if ($("modal").classList.contains("open")) manage(t.dataset.rmscore); }
+      if (await act("remove-score", { username: t.dataset.rmscore, game: t.dataset.game })) { if (ui.tab === "boards") loadBoard(); if ($("modal").classList.contains("open")) manage(t.dataset.rmscore); }
       return;
     }
     if (t.dataset.do) {
-      const name = $("sheet").dataset.user, a = t.dataset.do;
+      const a = t.dataset.do;
       let ok = false;
-      if (a === "rename") { const n = prompt(`New username for ${name}:`, name); if (!n || n === name) return; ok = await act("rename", name, { newName: n }); if (ok) { refresh(); return manage(n); } return; }
-      if (a === "remove-all") { if (!confirm(`Remove ALL of ${name}'s leaderboard scores?`)) return; ok = await act("remove-score", name, { game: "*" }); }
-      else if (a === "delete") { if (prompt(`This permanently deletes ${name} and all their scores.\n\nType the username to confirm:`) !== name) return toast("Not deleted"); ok = await act("delete", name); if (ok) { $("modal").classList.remove("open"); return refresh(); } return; }
-      else if (a === "ban") { if (!confirm(`Ban ${name}? They'll be signed out, can't sign in, and disappear from leaderboards.`)) return; ok = await act("ban", name); }
-      else ok = await act(a, name);
-      if (ok) { refresh(); manage(name); }
+      if (a === "rename") { const n = prompt(`New username for ${name}:`, name); if (!n || n === name) return; if (await act("rename", { username: name, newName: n })) { refreshTab(); manage(n); } return; }
+      if (a === "remove-all") { if (!confirm(`Remove ALL of ${name}'s leaderboard scores?`)) return; ok = await act("remove-score", { username: name, game: "*" }); }
+      else if (a === "delete") { if (prompt(`This permanently deletes ${name} and all their scores.\n\nType the username to confirm:`) !== name) return toast("Not deleted"); if (await act("delete", { username: name })) { $("modal").classList.remove("open"); refreshTab(); } return; }
+      else if (a === "ban") { if (!confirm(`Ban ${name}? They'll be signed out, can't sign in, and disappear from leaderboards.`)) return; ok = await act("ban", { username: name }); }
+      else ok = await act(a, { username: name });
+      if (ok) { refreshTab(); manage(name); }
     }
   }
   $("modal").addEventListener("click", e => { if (e.target === $("modal")) $("modal").classList.remove("open"); else onClick(e); });
   document.addEventListener("keydown", e => { if (e.key === "Escape") $("modal").classList.remove("open"); });
 
-  const refresh = () => Promise.all([loadOverview(), loadPlayers(), loadBoard()]).catch(e => toast(e.message));
-  $("refresh").onclick = refresh;
+  const refreshTab = () => showTab(ui.tab);
+  $("refresh").onclick = refreshTab;
   $("acctBtn").onclick = () => account.open();
   let built = false;
   account.onChange(s => {
     $("acctBtn").textContent = s.user ? `👤 ${s.user.username}` : "Sign in";
     if (!s.loaded) return;
     if (!s.user || !s.user.admin) { built = false; $("out").innerHTML = `<div class="card empty">🔒 This page is for nyxar admins only.<br><br>${s.user ? "" : `<button class="btn" onclick="document.getElementById('acctBtn').click()">Sign in</button>`}</div>`; return; }
-    if (!built) { built = true; shell(); refresh(); }
+    if (!built) { built = true; shell(); }
   });
 </script>
 </body>

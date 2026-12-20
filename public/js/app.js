@@ -1,5 +1,20 @@
 import { games } from "./games.js";
 import * as progress from "./progress.js";
+
+/* ---------- Admin game settings (hide, feature, tags, game of the day) ---------- */
+const siteInfo = await Promise.race([
+  fetch("/api/status", { credentials: "same-origin" }).then(r => r.ok ? r.json() : null).catch(() => null),
+  new Promise(r => setTimeout(() => r(null), 1500)),
+]);
+const site = (siteInfo && siteInfo.site) || {};
+for (const [name, o] of Object.entries(site.games || {})) {
+  const i = games.findIndex(g => g.name === name);
+  if (i < 0) continue;
+  if (o.hidden) { games.splice(i, 1); continue; }
+  if (o.badge) games[i].badge = o.badge === "none" ? "" : o.badge;
+  if (o.featured === true && !games[i].featured) games[i].featured = true;
+  if (o.featured === false) games[i].featured = false;
+}
 games.forEach((g, i) => g.rank = i);
 
 /* ---------- Helpers ---------- */
@@ -209,9 +224,9 @@ $("randomBtn").onclick = randomGame;
 // Game of the day: a different hosted game each day, same for everyone
 const hosted = games.filter(g => hostedSlug(g));
 const dayNum = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000);
-const gotd = hosted.length ? hosted[dayNum % hosted.length] : null;
+const gotd = games.find(g => site.gotd && g.name === site.gotd) || (hosted.length ? hosted[dayNum % hosted.length] : null);
 const feat = [...(gotd ? [{ ...gotd, gotd: true }] : []), ...games.filter(g => g.featured && g !== gotd)];
-const blurb = g => g.featured || `${g.tag}. ${g.keys ? "Grab a keyboard and" : "Tap in and"} play it right here on nyxar.`;
+const blurb = g => typeof g.featured === "string" ? g.featured : `${g.tag}. ${g.keys ? "Grab a keyboard and" : "Tap in and"} play it right here on nyxar.`;
 let slideIdx = 0, slideTimer;
 const arrowL = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>`;
 const arrowR = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>`;
@@ -375,7 +390,10 @@ $("exCloud").onclick = () => {
 };
 
 /* ---------- Install as app ---------- */
-if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+if ("serviceWorker" in navigator) {
+  const reg = () => navigator.serviceWorker.register("/sw.js").catch(() => {});
+  if (document.readyState === "complete") reg(); else addEventListener("load", reg);
+}
 $("toTop").onclick = () => scrollTo({ top: 0, behavior: "smooth" });
 
 /* ---------- Starfield (with mouse parallax) ---------- */
@@ -468,4 +486,6 @@ if (store.get("news", 0) < NEWS_VERSION) setTimeout(showNews, 1400);
 
 /* ---------- Go ---------- */
 setView(view);
-addEventListener("load", () => setTimeout(() => $("splash").classList.add("hide"), 500));
+// app.js waits for /api/status first, so "load" may already have fired by now
+const hideSplash = () => setTimeout(() => $("splash").classList.add("hide"), 500);
+if (document.readyState === "complete") hideSplash(); else addEventListener("load", hideSplash);

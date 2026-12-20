@@ -59,6 +59,19 @@
   .search input { flex: 1; min-width: 0; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font: inherit; outline: none; }
   .search input:focus { border-color: var(--accent); }
   .note { color: var(--muted); font-size: .8rem; margin-top: 8px; text-align: center; }
+  .specials { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .sp { font-size: .78rem; font-weight: 700; padding: 4px 10px; border-radius: 99px; background: linear-gradient(135deg, color-mix(in srgb, #f59e0b 30%, transparent), color-mix(in srgb, var(--accent) 30%, transparent)); border: 1px solid rgba(245,158,11,.45); }
+  .report { align-self: flex-start; }
+  .rp-overlay { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.6); backdrop-filter: blur(6px); display: grid; place-items: center; padding: 16px; }
+  .rp { width: min(420px, 100%); background: #0e0c18; margin: 0; }
+  .rp label { display: flex; gap: 10px; align-items: center; padding: 9px 0; cursor: pointer; }
+  .rp textarea { width: 100%; margin-top: 10px; padding: 10px 12px; border-radius: 11px; border: 1px solid var(--border); background: rgba(255,255,255,.04); color: var(--text); font: inherit; resize: vertical; }
+  .rp-row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  .rp-go { background: #ef4444; border-color: #ef4444; }
+  .rp-err { color: #fca5a5; font-size: .85rem; min-height: 1em; margin-top: 6px; }
+  #pt { position: fixed; bottom: 24px; left: 50%; transform: translate(-50%, 20px); opacity: 0; z-index: 60; pointer-events: none; background: rgba(20,18,32,.96);
+        border: 1px solid var(--border); padding: 11px 18px; border-radius: 12px; font-size: .9rem; transition: .3s; }
+  #pt.show { opacity: 1; transform: translate(-50%, 0); }
   @media (max-width: 600px) { .tile { padding: 12px; } .tile b { font-size: 1.2rem; } .who h1 { font-size: 1.6rem; } .av { width: 60px; height: 60px; border-radius: 18px; }
     .badges { grid-template-columns: 1fr 1fr; } main { padding-top: 24px; } }
 </style>
@@ -126,7 +139,11 @@
     document.title = `${pub ? pub.user.username : "Your stats"} · nyxar.cloud`;
     const sub = pub ? `Joined ${new Date(pub.user.since).toLocaleDateString([], { month: "long", year: "numeric" })}` : "Stats and badges saved on this device";
     const adminTag = pub && pub.admin ? ` · <span style="color:var(--accent2);font-weight:700">🛡️ nyxar admin</span>` : "";
-    let html = `<div class="card who"><div class="av">${pub ? esc(name.slice(0, 2).toUpperCase()) : "🙂"}</div><div><h1>${esc(name)}</h1><p>${sub}${adminTag}</p></div></div>`;
+    const specials = pub && pub.special && pub.special.length ? `<div class="specials">${pub.special.filter(id => P.SPECIAL[id]).map(id =>
+      `<span class="sp" title="${esc(P.SPECIAL[id].desc)}">${P.SPECIAL[id].icon} ${esc(P.SPECIAL[id].name)}</span>`).join("")}</div>` : "";
+    const canReport = pub && me && !isMe;
+    let html = `<div class="card who"><div class="av">${pub ? esc(name.slice(0, 2).toUpperCase()) : "🙂"}</div><div style="flex:1;min-width:0"><h1>${esc(name)}</h1><p>${sub}${adminTag}</p>${specials}</div>
+      ${canReport ? `<button class="icon-btn report" id="reportBtn" title="Report this player">🚩</button>` : ""}</div>`;
 
     if (isMe) {
       const s = P.stats(), sum = P.summary(s);
@@ -159,7 +176,33 @@
         : `<div class="empty">No badges yet.</div>`}</div>`;
     }
     $("out").innerHTML = html;
+    if ($("reportBtn")) $("reportBtn").onclick = () => openReport(pub.user.username);
   }
+
+  function openReport(username) {
+    const o = document.createElement("div");
+    o.className = "rp-overlay";
+    o.innerHTML = `<form class="rp card"><h2>Report ${esc(username)}</h2>
+      <label><input type="radio" name="reason" value="name" required> Bad or rude username</label>
+      <label><input type="radio" name="reason" value="cheating"> Cheating / fake scores</label>
+      <label><input type="radio" name="reason" value="harassment"> Being mean or bullying</label>
+      <label><input type="radio" name="reason" value="other"> Something else</label>
+      <textarea name="details" maxlength="300" rows="3" placeholder="Anything else we should know? (optional)"></textarea>
+      <div class="rp-err"></div>
+      <div class="rp-row"><button type="button" class="icon-btn" data-x>Cancel</button><button class="icon-btn rp-go">Send report</button></div></form>`;
+    o.addEventListener("click", e => { if (e.target === o || e.target.closest("[data-x]")) o.remove(); });
+    o.querySelector("form").onsubmit = async e => {
+      e.preventDefault();
+      const f = e.target;
+      try { await api("/api/report", { username, reason: f.reason.value, details: f.details.value }); o.remove(); toast("🚩 Thanks. An admin will take a look."); }
+      catch (err) { f.querySelector(".rp-err").textContent = err.message; }
+    };
+    document.body.appendChild(o);
+  }
+  let tt;
+  function toast(m) { let t = document.getElementById("pt"); if (!t) { t = document.createElement("div"); t.id = "pt"; document.body.appendChild(t); }
+    t.textContent = m; t.className = "show"; clearTimeout(tt); tt = setTimeout(() => t.className = "", 2400); }
+  window.__nyxarToast = toast;
 
   $("acctBtn").onclick = () => account.open();
   account.onChange(s => {

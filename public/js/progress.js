@@ -103,3 +103,12 @@ export const summary = (s = stats()) => ({
   plays: Object.values(s.plays).reduce((a, b) => a + b, 0),
   earned: ACHIEVEMENTS.filter(a => progress(a, s).done).length,
 });
+
+// Badges only admins can give out
+export const SPECIAL = {
+  vip:     { icon: "⭐", name: "VIP",                 desc: "A nyxar VIP" },
+  champ:   { icon: "👑", name: "Tournament Champion", desc: "Won a nyxar tournament" },
+  og:      { icon: "🎖️", name: "OG",                  desc: "One of the first nyxar players" },
+  helper:  { icon: "🛠️", name: "Helper",              desc: "Helps make nyxar better" },
+  creator: { icon: "🎨", name: "Creator",             desc: "Makes cool stuff for nyxar" },
+};

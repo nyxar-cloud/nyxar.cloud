@@ -78,6 +78,25 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 const fmt = n => Number(n).toLocaleString();
 function emit() { for (const fn of listeners) { try { fn(state); } catch {} } }
 
+// Messages sent to this player from the admin panel
+function showNotices(list) {
+  const o = document.createElement("div");
+  o.style.cssText = "position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.65);backdrop-filter:blur(6px);display:grid;place-items:center;padding:18px;font-family:system-ui,-apple-system,'Segoe UI',sans-serif";
+  o.innerHTML = `<div role="dialog" aria-modal="true" style="width:min(420px,100%);background:#0e0c18;border:1px solid rgba(255,255,255,.12);border-radius:22px;padding:24px;color:#eeedf7;box-shadow:0 30px 90px rgba(0,0,0,.6)">
+    <div style="font-size:2rem">📬</div><h2 style="margin:8px 0 4px;font-size:1.3rem">Message from nyxar</h2>
+    <p style="margin:0 0 14px;color:#8c89a8;font-size:.85rem">From the nyxar admins</p><div data-list></div>
+    <button style="width:100%;margin-top:16px;padding:13px;border:0;border-radius:12px;background:#fff;color:#000;font:700 1rem inherit;cursor:pointer">Got it</button></div>`;
+  const box = o.querySelector("[data-list]");
+  for (const n of list) {
+    const d = document.createElement("div");
+    d.style.cssText = "padding:12px 14px;margin-top:8px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere";
+    d.textContent = n.text;
+    box.appendChild(d);
+  }
+  o.querySelector("button").onclick = async () => { o.remove(); try { await api("/api/notices/seen", {}); } catch {} };
+  document.body.appendChild(o);
+}
+
 // Announcement banner set from the admin panel
 function showBanner(site) {
   const text = (site.banner || "").trim();
@@ -107,6 +126,7 @@ async function load() {
       const me = await api("/api/me");
       state.user = me.user; state.best = me.best || {}; state.badges = me.badges || [];
       syncBadges();
+      if (me.notices && me.notices.length) setTimeout(() => showNotices(me.notices), 900);
     }
   } catch { state.enabled = false; }
   state.loaded = true;
@@ -316,7 +336,7 @@ async function onSubmit(e) {
       return;
     }
     state.user = data.user; state.best = data.best || {}; state.badges = [];
-    try { state.badges = (await api("/api/me")).badges || []; } catch {}
+    try { const me = await api("/api/me"); state.badges = me.badges || []; if (me.notices && me.notices.length) setTimeout(() => showNotices(me.notices), 600); } catch {}
     syncBadges();
     emit(); render();
     toast(view === "signup" ? (body.email ? "🎉 Account made! Check your email for a code." : `🎉 Welcome to nyxar, ${data.user.username}!`) : `👋 Welcome back, ${data.user.username}`);
