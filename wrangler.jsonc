@@ -8,7 +8,9 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/health"],
+    // The API, plus the pages that maintenance mode can switch off (the admin page is never blocked)
+    "run_worker_first": ["/api/*", "/health", "/", "/index.html", "/play", "/play.html", "/leaderboard", "/leaderboard.html",
+      "/profile", "/profile.html", "/privacy", "/privacy.html", "/pc", "/pc/", "/pc/index.html", "/games/*/", "/games/*/index.html"],
     "not_found_handling": "404-page",
     "html_handling": "auto-trailing-slash"
   },

@@ -112,4 +112,7 @@ When you release an update, bump `VERSION` in `public/sw.js` and `NEWS_VERSION` 
 clear badges, delete accounts, leaderboard moderation and an activity log. An account is an admin when its
 username is in `ADMIN_USERS` **and** its checked email is `ADMIN_EMAIL` (both in `wrangler.jsonc`).
 Signing up with an admin username emails a code to `ADMIN_EMAIL` first, so only that inbox can create it.
+Site controls in the panel: maintenance mode (pages listed in `run_worker_first` show a "be right back"
+page to everyone but admins), an announcement banner, sign-ups on/off, leaderboards on/off, reset a
+leaderboard, and sign everyone out. Settings live in the D1 `settings` table.
 Admin features run on Cloudflare only.

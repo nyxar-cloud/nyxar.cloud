@@ -78,10 +78,31 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 const fmt = n => Number(n).toLocaleString();
 function emit() { for (const fn of listeners) { try { fn(state); } catch {} } }
 
+// Announcement banner set from the admin panel
+function showBanner(site) {
+  const text = (site.banner || "").trim();
+  document.getElementById("nyx-banner")?.remove();
+  if (!text) return;
+  const key = "nyxar_banner_hidden";
+  try { if (localStorage.getItem(key) === text) return; } catch {}
+  const b = document.createElement("div");
+  b.id = "nyx-banner"; b.className = `nyx-banner ${site.bannerLevel || "info"}`; b.setAttribute("role", "status");
+  b.innerHTML = `<span>${site.bannerLevel === "warn" ? "⚠️" : site.bannerLevel === "party" ? "🎉" : "📣"}</span><p></p><button aria-label="Hide">✕</button>`;
+  b.querySelector("p").textContent = text;
+  b.querySelector("button").onclick = () => { b.remove(); try { localStorage.setItem(key, text); } catch {} };
+  const st = document.createElement("style");
+  st.textContent = `.nyx-banner{position:relative;z-index:25;display:flex;align-items:center;gap:10px;padding:10px 16px;font:500 .9rem system-ui,-apple-system,"Segoe UI",sans-serif;color:#fff;
+    background:linear-gradient(90deg,#4f46e5,#0891b2)}.nyx-banner.warn{background:linear-gradient(90deg,#b45309,#b91c1c)}.nyx-banner.party{background:linear-gradient(90deg,#db2777,#7c3aed,#0891b2)}
+    .nyx-banner p{flex:1;margin:0;line-height:1.4}.nyx-banner button{background:rgba(255,255,255,.18);border:0;color:#fff;width:28px;height:28px;border-radius:8px;cursor:pointer;flex-shrink:0}`;
+  b.appendChild(st);
+  document.body.prepend(b);
+}
+
 async function load() {
   try {
     const s = await api("/api/status");
-    state.enabled = s.accounts; state.mail = !!s.email;
+    state.enabled = s.accounts; state.mail = !!s.email; state.site = s.site || {};
+    showBanner(state.site);
     if (s.accounts) {
       const me = await api("/api/me");
       state.user = me.user; state.best = me.best || {}; state.badges = me.badges || [];
@@ -182,6 +203,7 @@ function render() {
         ${signup && state.mail ? `<label for="acct-email">Email <span class="opt">(optional)</span></label>
         <input id="acct-email" name="email" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="254">
         <p class="small">Only used to reset your password. Never shown to anyone. Under 13? Ask a parent first.</p>` : ""}
+        ${signup && state.site && state.site.signups === false ? `<p class="small" style="color:#fca5a5">⏸️ Sign-ups are closed right now. Check back later!</p>` : ""}
         <div class="err" data-err></div>
         <button class="primary" type="submit">${signup ? "Create account" : "Sign in"}</button>
         ${!signup && state.mail ? `<button type="button" class="linkbtn" data-view="forgot">Forgot password?</button>` : ""}

@@ -16,9 +16,50 @@ export default {
     }
     if (url.pathname.startsWith("/api/")) return handleApi(req, env, url);
     if (url.pathname === "/health") return new Response("ok", { headers: { "Content-Type": "text/plain" } });
+    // Pages (see run_worker_first in wrangler.jsonc) go through maintenance mode; admins still get in
+    if (env.DB && req.method === "GET") {
+      try {
+        ENV = env;
+        const site = await siteSettings(env.DB);
+        if (site.maintenance && !isAdmin(await currentUser(req, env.DB))) return maintenancePage(site.maintenanceMessage);
+      } catch (e) { console.error("site settings:", e); }
+    }
     return env.ASSETS.fetch(req);
   },
 };
+
+// ---------- Site settings (changed from the admin panel) ----------
+const DEFAULT_SITE = { maintenance: false, maintenanceMessage: "", banner: "", bannerLevel: "info", signups: true, scores: true };
+let siteCache = null, siteAt = 0;
+async function siteSettings(db) {
+  if (siteCache && Date.now() - siteAt < 10_000) return siteCache;
+  await setup(db);
+  const r = await db.prepare(`SELECT value FROM settings WHERE key = 'site'`).first();
+  let saved = {};
+  try { saved = r ? JSON.parse(r.value) : {}; } catch {}
+  siteCache = { ...DEFAULT_SITE, ...saved }; siteAt = Date.now();
+  return siteCache;
+}
+async function saveSite(db, site) {
+  await db.prepare(`INSERT INTO settings (key, value) VALUES ('site', ?1) ON CONFLICT (key) DO UPDATE SET value = excluded.value`).bind(JSON.stringify(site)).run();
+  siteCache = site; siteAt = Date.now();
+}
+const publicSite = s => ({ maintenance: s.maintenance, banner: s.banner, bannerLevel: s.bannerLevel, signups: s.signups, scores: s.scores });
+
+function maintenancePage(message) {
+  const esc = t => String(t || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Be right back · nyxar.cloud</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><meta name="robots" content="noindex">
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#eeedf7;
+background:radial-gradient(circle at 30% 10%,rgba(139,92,246,.3),transparent 50%),radial-gradient(circle at 80% 90%,rgba(34,211,238,.18),transparent 50%),#06050b;text-align:center;padding:24px}
+.box{max-width:460px}.ic{font-size:64px;animation:b 2.4s ease-in-out infinite}@keyframes b{50%{transform:translateY(-8px) rotate(-6deg)}}
+h1{font-size:2rem;letter-spacing:-1px;margin:14px 0 8px}p{color:#a5a2c2;line-height:1.6;margin:0 0 8px}.msg{color:#eeedf7;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px;margin:18px 0}
+small{color:#6b6888}a{color:#6b6888}</style></head><body><div class="box"><div class="ic">🛠️</div><h1>nyxar is getting an upgrade</h1>
+<p>The site is down for maintenance right now. It'll be back soon!</p>${message ? `<div class="msg">${esc(message)}</div>` : ""}
+<small>This page checks again every 30 seconds. · <a href="/admin.html">Admin</a></small></div>
+<script>setInterval(()=>fetch(location.href,{cache:"no-store"}).then(r=>{if(r.ok)location.reload()}).catch(()=>{}),30000)</script></body></html>`;
+  return new Response(html, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Retry-After": "300" } });
+}
 
 // ---------- Helpers ----------
 const enc = new TextEncoder();
@@ -154,6 +195,7 @@ function setup(db) {
     if (!cols.has("email")) await db.prepare(`ALTER TABLE users ADD COLUMN email TEXT`).run();
     if (!cols.has("email_verified")) await db.prepare(`ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0`).run();
     if (!cols.has("banned")) await db.prepare(`ALTER TABLE users ADD COLUMN banned INTEGER NOT NULL DEFAULT 0`).run();
+    await db.prepare(`CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`).run();
     await db.prepare(`CREATE TABLE IF NOT EXISTS admin_log (
       id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, admin TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT)`).run();
   }).catch(e => { ready = null; throw e; });
@@ -216,7 +258,7 @@ async function adminGet(route, url, db) {
     const log = (await db.prepare(`SELECT * FROM admin_log ORDER BY id DESC LIMIT 30`).all()).results;
     const days = (await db.prepare(`SELECT substr(created_at, 1, 10) AS d, count(*) AS n FROM users WHERE created_at > ?1 GROUP BY d ORDER BY d`)
       .bind(new Date(Date.now() - 14 * 86400_000).toISOString()).all()).results;
-    return json(200, { counts: c, games, recent, log, days });
+    return json(200, { counts: c, games, recent, log, days, site: await siteSettings(db) });
   }
   if (route === "GET /api/admin/users") {
     const q = (url.searchParams.get("q") || "").toLowerCase().replace(/[^a-z0-9_.]/g, "").slice(0, 16);
@@ -244,8 +286,34 @@ async function adminGet(route, url, db) {
 }
 
 const ADMIN_ACTIONS = new Set(["ban", "unban", "signout", "remove-score", "rename", "clear-badges", "delete"]);
+const BANNER_LEVELS = new Set(["info", "warn", "party"]);
 async function adminAction(db, admin, body) {
   const { action } = body;
+  // Site-wide actions
+  if (action === "site") {
+    const cur = await siteSettings(db), n = body.settings || {}, next = { ...cur };
+    for (const k of ["maintenance", "signups", "scores"]) if (k in n) next[k] = !!n[k];
+    if ("maintenanceMessage" in n) next.maintenanceMessage = String(n.maintenanceMessage || "").slice(0, 300);
+    if ("banner" in n) next.banner = String(n.banner || "").slice(0, 200);
+    if ("bannerLevel" in n && BANNER_LEVELS.has(n.bannerLevel)) next.bannerLevel = n.bannerLevel;
+    await saveSite(db, next);
+    const changed = Object.keys(n).filter(k => JSON.stringify(cur[k]) !== JSON.stringify(next[k]));
+    if (changed.length) await logAdmin(db, admin.username, "site", "", changed.map(k => `${k}: ${typeof next[k] === "boolean" ? (next[k] ? "on" : "off") : JSON.stringify(next[k]).slice(0, 60)}`).join(", "));
+    return json(200, { ok: true, site: next });
+  }
+  if (action === "reset-board") {
+    if (!(body.game in SCORED_GAMES)) return json(400, { error: "Pick a game." });
+    const r = await db.prepare(`DELETE FROM best_scores WHERE game = ?1`).bind(body.game).run();
+    await logAdmin(db, admin.username, "reset-board", "", `${body.game} (${r.meta.changes} scores)`);
+    return json(200, { ok: true, removed: r.meta.changes });
+  }
+  if (action === "signout-all") {
+    const { results } = await db.prepare(`SELECT DISTINCT u.* FROM sessions s JOIN users u ON u.id = s.user_id`).all();
+    const keep = results.filter(u => isAdmin(u)).map(u => u.id);
+    const r = await db.prepare(`DELETE FROM sessions WHERE user_id NOT IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(keep)).run();
+    await logAdmin(db, admin.username, "signout-all", "", `${r.meta.changes} sessions`);
+    return json(200, { ok: true, removed: r.meta.changes });
+  }
   if (!ADMIN_ACTIONS.has(action)) return json(400, { error: "Unknown action." });
   const u = typeof body.username === "string" ? await userByName(db, body.username) : null;
   if (!u) return json(404, { error: "No player with that name." });
@@ -286,7 +354,8 @@ async function handleApi(req, env, url) {
   ENV = env;
   const route = `${req.method} ${url.pathname}`;
   try {
-    if (route === "GET /api/status") return json(200, { accounts: !!db, email: !!db && mailOn(env), games: Object.keys(SCORED_GAMES) });
+    if (route === "GET /api/status") return json(200, { accounts: !!db, email: !!db && mailOn(env), games: Object.keys(SCORED_GAMES),
+      site: db ? publicSite(await siteSettings(db)) : publicSite(DEFAULT_SITE) });
 
     if (route === "GET /api/leaderboard") {
       const game = url.searchParams.get("game");
@@ -357,6 +426,7 @@ async function handleApi(req, env, url) {
       const { username, password } = body;
       const email = typeof body.email === "string" && body.email.trim() && mailOn(env) ? body.email.trim().toLowerCase() : null;
       const adminSignup = typeof username === "string" && adminNames(env).includes(username.toLowerCase());
+      if (!adminSignup && !(await siteSettings(db)).signups) return json(403, { error: "Sign-ups are closed right now. Check back later!" });
       if (!adminSignup && await limited(db, `signup:${ip}`, 5, 3_600_000)) return json(429, { error: "Too many new accounts from here. Try again later." });
       if (adminSignup) {
         // Only whoever can read the admin inbox can create the admin account
@@ -442,6 +512,7 @@ async function handleApi(req, env, url) {
     if (!user) return json(401, { error: "Sign in first." });
 
     if (route === "POST /api/scores") {
+      if (!(await siteSettings(db)).scores) return json(503, { error: "Leaderboards are paused right now. Your score wasn't saved." });
       if (await limited(db, `score:${user.id}`, 30, 60_000)) return json(429, { error: "Slow down." });
       const { game } = body;
       const score = Number(body.score);

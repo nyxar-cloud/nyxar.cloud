@@ -78,6 +78,23 @@
   #toast { position: fixed; bottom: 24px; left: 50%; transform: translate(-50%, 20px); opacity: 0; z-index: 60; pointer-events: none;
            background: rgba(20,18,32,.96); border: 1px solid var(--border); padding: 11px 18px; border-radius: 12px; font-size: .9rem; transition: .3s; }
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .site.down { border-color: rgba(239,68,68,.55); background: rgba(239,68,68,.07); }
+  .state { font-size: .78rem; font-weight: 700; padding: 4px 10px; border-radius: 99px; }
+  .state.up { background: rgba(34,197,94,.16); color: #86efac; }
+  .state.down { background: rgba(239,68,68,.2); color: #fca5a5; }
+  .sw-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,.05); }
+  .sw-row b { display: block; font-size: .95rem; }
+  .sw-row small { color: var(--muted); font-size: .8rem; }
+  .sw { position: relative; width: 46px; height: 26px; flex-shrink: 0; }
+  .sw input { opacity: 0; width: 0; height: 0; }
+  .sw span { position: absolute; inset: 0; border-radius: 99px; background: rgba(255,255,255,.14); cursor: pointer; transition: .2s; }
+  .sw span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: .2s; }
+  .sw input:checked + span { background: var(--accent); }
+  .sw input:checked + span::after { transform: translateX(20px); }
+  .sw input:focus-visible + span { outline: 2px solid var(--accent2); outline-offset: 2px; }
+  #swMaint:checked + span { background: #ef4444; }
+  textarea { width: 100%; margin: 4px 0 4px; padding: 10px 12px; border-radius: 11px; border: 1px solid var(--border); background: rgba(255,255,255,.04); color: var(--text); font: inherit; resize: vertical; outline: none; }
+  textarea:focus { border-color: var(--accent); }
   @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } .hide-sm { display: none; } h1 { font-size: 1.6rem; } }
 </style>
 </head>
@@ -110,7 +127,7 @@
   window.__nyxarToast = toast;
 
   const ui = { q: "", filter: "", page: 0, board: Object.keys(GAME_NAMES)[0] };
-  const ACTION_TEXT = { ban: "Banned", unban: "Unbanned", signout: "Signed out", "remove-score": "Removed score", rename: "Renamed", "clear-badges": "Cleared badges", delete: "Deleted", "admin-created": "Admin account created" };
+  const ACTION_TEXT = { site: "Changed site settings", "reset-board": "Reset leaderboard", "signout-all": "Signed everyone out", ban: "Banned", unban: "Unbanned", signout: "Signed out", "remove-score": "Removed score", rename: "Renamed", "clear-badges": "Cleared badges", delete: "Deleted", "admin-created": "Admin account created" };
 
   async function act(action, username, extra = {}) {
     try { await api("/api/admin/action", { action, username, ...extra }); toast(`✅ ${ACTION_TEXT[action]}: ${username}`); return true; }
@@ -119,7 +136,25 @@
 
   function shell() {
     $("out").innerHTML = `
-      <h1>Admin panel</h1><p class="lead">Manage players, scores and leaderboards on nyxar.cloud.</p>
+      <h1>Admin panel</h1><p class="lead">Manage players, scores, leaderboards and the whole site.</p>
+      <div class="card site" id="siteCard">
+        <h2>Site controls <span id="siteState" class="state"></span></h2>
+        <div class="sw-row">
+          <div><b>🛠️ Maintenance mode</b><small>Takes the site offline for everyone except admins. They see a "be right back" page.</small></div>
+          <label class="sw"><input type="checkbox" id="swMaint"><span></span></label>
+        </div>
+        <textarea id="maintMsg" maxlength="300" rows="2" placeholder="Optional message for the maintenance page, e.g. Back at 5pm with new games!"></textarea>
+        <div class="sw-row"><div><b>📝 Sign-ups open</b><small>Let new players create accounts.</small></div><label class="sw"><input type="checkbox" id="swSignups"><span></span></label></div>
+        <div class="sw-row"><div><b>🏆 Leaderboards on</b><small>Save new scores. Turn off to pause all boards.</small></div><label class="sw"><input type="checkbox" id="swScores"><span></span></label></div>
+        <h2 style="margin-top:18px">📣 Announcement banner<small>shows at the top of every page</small></h2>
+        <div class="tools"><input id="bannerText" maxlength="200" placeholder="e.g. New game: Snake is out now!">
+          <select id="bannerLevel"><option value="info">📣 Info</option><option value="party">🎉 Party</option><option value="warn">⚠️ Warning</option></select>
+          <button class="btn" id="bannerSave">Show</button><button class="btn" id="bannerClear">Clear</button></div>
+        <h2 style="margin-top:18px">⚠️ Danger zone</h2>
+        <div class="tools"><select id="resetGame">${Object.keys(GAME_NAMES).map(g => `<option value="${g}">${esc(gname(g))}</option>`).join("")}</select>
+          <button class="btn red" id="resetBoard">Reset this leaderboard</button>
+          <button class="btn red" id="signoutAll">Sign everyone out</button></div>
+      </div>
       <div class="tiles" id="tiles"></div>
       <div class="grid2">
         <div class="card"><h2>New players<small>last 14 days</small></h2><div class="chart" id="chart"></div></div>
@@ -137,10 +172,43 @@
     $("pfind").onsubmit = e => { e.preventDefault(); ui.q = e.target.q.value.trim(); ui.filter = e.target.filter.value; ui.page = 0; loadPlayers(); };
     $("boardSel").onchange = e => { ui.board = e.target.value; loadBoard(); };
     $("out").addEventListener("click", onClick);
+    const setSite = async (settings, msg) => {
+      try { const r = await api("/api/admin/action", { action: "site", settings }); drawSite(r.site); toast(msg); loadOverview(); }
+      catch (e) { toast(`⚠️ ${e.message}`); loadOverview(); }
+    };
+    $("swMaint").onchange = e => {
+      const on = e.target.checked;
+      if (on && !confirm("Turn on maintenance mode? Everyone except admins will see a \"be right back\" page until you turn it off.")) { e.target.checked = false; return; }
+      setSite({ maintenance: on, maintenanceMessage: $("maintMsg").value }, on ? "🛠️ Maintenance mode is ON" : "🟢 Site is back online");
+    };
+    $("maintMsg").onchange = () => setSite({ maintenanceMessage: $("maintMsg").value }, "Saved maintenance message");
+    $("swSignups").onchange = e => setSite({ signups: e.target.checked }, e.target.checked ? "📝 Sign-ups opened" : "⏸️ Sign-ups closed");
+    $("swScores").onchange = e => setSite({ scores: e.target.checked }, e.target.checked ? "🏆 Leaderboards on" : "⏸️ Leaderboards paused");
+    $("bannerSave").onclick = () => { if (!$("bannerText").value.trim()) return toast("Type a message first"); setSite({ banner: $("bannerText").value.trim(), bannerLevel: $("bannerLevel").value }, "📣 Banner is showing"); };
+    $("bannerClear").onclick = () => { $("bannerText").value = ""; setSite({ banner: "" }, "Banner cleared"); };
+    $("resetBoard").onclick = async () => {
+      const g = $("resetGame").value;
+      if (prompt(`This deletes EVERY score on the ${gname(g)} leaderboard. It can't be undone.\n\nType RESET to confirm:`) !== "RESET") return toast("Not reset");
+      try { const r = await api("/api/admin/action", { action: "reset-board", game: g }); toast(`🧹 ${gname(g)} board reset (${r.removed} scores)`); refresh(); } catch (e) { toast(`⚠️ ${e.message}`); }
+    };
+    $("signoutAll").onclick = async () => {
+      if (!confirm("Sign out every player on every device? (You stay signed in.)")) return;
+      try { const r = await api("/api/admin/action", { action: "signout-all" }); toast(`👋 Signed out ${r.removed} sessions`); refresh(); } catch (e) { toast(`⚠️ ${e.message}`); }
+    };
   }
 
+  function drawSite(site) {
+    $("swMaint").checked = site.maintenance; $("swSignups").checked = site.signups; $("swScores").checked = site.scores;
+    if (document.activeElement !== $("maintMsg")) $("maintMsg").value = site.maintenanceMessage || "";
+    if (document.activeElement !== $("bannerText")) $("bannerText").value = site.banner || "";
+    $("bannerLevel").value = site.bannerLevel || "info";
+    $("siteState").className = `state ${site.maintenance ? "down" : "up"}`;
+    $("siteState").textContent = site.maintenance ? "🔴 Maintenance mode" : "🟢 Site is live";
+    $("siteCard").classList.toggle("down", site.maintenance);
+  }
   async function loadOverview() {
     const d = await api("/api/admin/overview");
+    drawSite(d.site);
     const c = d.counts;
     $("tiles").innerHTML = [["Players", c.players], ["New this week", c.week], ["New today", c.today], ["Checked emails", c.emails],
       ["Banned", c.banned], ["Leaderboard scores", c.scores], ["Signed in now", c.sessions]]
