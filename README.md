@@ -34,8 +34,11 @@ public/
   profile.html    your stats and badges, and public player profiles (/profile.html?u=name)
   404.html        "page not found" page
   favicon.svg     tab icon
-server.js         web server
-api.js            accounts + leaderboards API (Postgres)
+server.js         web server (Node / Railway)
+api.js            accounts + leaderboards API for Node (Postgres)
+worker/index.js   the same API for Cloudflare Workers (D1)
+rules.js          shared rules for both
+wrangler.jsonc    Cloudflare config
 ```
 
 ## Adding games
@@ -61,6 +64,16 @@ Open `public/js/games.js` and add a line like this:
 5. To use your own domain (`nyxar.cloud`), click **Custom Domain** there and add the DNS record Railway shows you at your domain registrar.
 
 The server has a `/health` route, which you can set as the health check path in Railway's settings.
+
+## Deploy on Cloudflare Workers
+
+`wrangler.jsonc` serves `public/` as static files and runs `worker/index.js` for `/api/*`
+(accounts, leaderboards, profiles) with a D1 database bound as `DB`. Connect the GitHub repo in
+Cloudflare (Workers & Pages → your Worker → Settings → Builds); each push to `main` deploys.
+The `name` in `wrangler.jsonc` must match the Worker's name in Cloudflare. The D1 database is
+created on the first deploy. Test locally with `npx wrangler dev`.
+
+`rules.js` (games with leaderboards, username and password rules) is shared by both versions.
 
 ## Accounts and leaderboards
 

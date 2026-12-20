@@ -6,23 +6,8 @@ import { promisify } from "node:util";
 
 const scrypt = promisify(scryptCb);
 
-// ---------- Games that report scores (slug -> highest believable score) ----------
-export const SCORED_GAMES = {
-  "2048": 5_000_000,
-  "hextris": 10_000_000,
-  "clumsy-bird": 10_000,
-  "radius-raid": 100_000_000,
-  "breakout": 10_000_000,
-  "tower": 100_000,
-  "dino": 1_000_000,
-  "snake": 100_000,
-};
-
-const SESSION_DAYS = 30;
-const COOKIE = "nyx_session";
-const RESERVED = new Set(["admin", "administrator", "nyxar", "moderator", "mod", "staff", "support", "root", "system", "owner", "official"]);
-// Basic filter for usernames (checked against a squashed lowercase version)
-const BLOCKED = ["fuck", "shit", "bitch", "cunt", "nigg", "fag", "retard", "porn", "sex", "dick", "pussy", "cock", "whore", "slut", "rape", "nazi", "hitler", "kkk", "penis", "vagina", "anal", "cum", "tits", "boob"];
+import { SCORED_GAMES, SESSION_DAYS, COOKIE, usernameProblem, passwordProblem } from "./rules.js";
+export { SCORED_GAMES };
 
 // ---------- Stores ----------
 function memoryStore() {
@@ -180,20 +165,6 @@ async function checkPassword(pw, stored) {
 const sha256 = s => createHash("sha256").update(s).digest("hex");
 // Used to make failed logins take as long as real ones
 let DUMMY_HASH = null;
-
-function usernameProblem(name) {
-  if (typeof name !== "string") return "Pick a username.";
-  if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) return "Usernames are 3–16 letters, numbers or _.";
-  const squashed = name.toLowerCase().replace(/_/g, "").replace(/0/g, "o").replace(/1/g, "i").replace(/3/g, "e").replace(/4/g, "a").replace(/5/g, "s").replace(/7/g, "t");
-  if (RESERVED.has(name.toLowerCase())) return "That username is reserved.";
-  if (BLOCKED.some(w => squashed.includes(w))) return "Please pick a different username.";
-  return null;
-}
-function passwordProblem(pw) {
-  if (typeof pw !== "string" || pw.length < 6) return "Passwords need at least 6 characters.";
-  if (pw.length > 128) return "That password is too long.";
-  return null;
-}
 
 // Simple in-memory rate limiter: max `limit` hits per `windowMs` per key
 const buckets = new Map();
