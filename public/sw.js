@@ -1,7 +1,7 @@
 // nyxar.cloud service worker: makes the site installable and lets
 // the home screen and games you've played open without internet.
 // Pages always try the network first so updates show up right away.
-const VERSION = "nyxar-v5";
+const VERSION = "nyxar-v6";
 const CORE = ["/", "/index.html", "/play.html", "/leaderboard.html", "/pc/", "/css/style.css", "/js/app.js", "/js/games.js", "/js/account.js", "/js/progress.js", "/profile.html",
               "/favicon.svg", "/icons/icon-192.png", "/manifest.webmanifest", "/404.html"];
 

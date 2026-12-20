@@ -15,5 +15,10 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "nyxar-accounts" }
   ],
+  "vars": {
+    // Admin accounts: the username AND a checked email on the admin inbox are both needed
+    "ADMIN_USERS": "nyxar.cloud",
+    "ADMIN_EMAIL": "admin@nyxar.cloud"
+  },
   "observability": { "enabled": true }
 }

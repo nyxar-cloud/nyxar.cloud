@@ -125,7 +125,8 @@
     const name = pub ? pub.user.username : "You";
     document.title = `${pub ? pub.user.username : "Your stats"} · nyxar.cloud`;
     const sub = pub ? `Joined ${new Date(pub.user.since).toLocaleDateString([], { month: "long", year: "numeric" })}` : "Stats and badges saved on this device";
-    let html = `<div class="card who"><div class="av">${pub ? esc(name.slice(0, 2).toUpperCase()) : "🙂"}</div><div><h1>${esc(name)}</h1><p>${sub}</p></div></div>`;
+    const adminTag = pub && pub.admin ? ` · <span style="color:var(--accent2);font-weight:700">🛡️ nyxar admin</span>` : "";
+    let html = `<div class="card who"><div class="av">${pub ? esc(name.slice(0, 2).toUpperCase()) : "🙂"}</div><div><h1>${esc(name)}</h1><p>${sub}${adminTag}</p></div></div>`;
 
     if (isMe) {
       const s = P.stats(), sum = P.summary(s);

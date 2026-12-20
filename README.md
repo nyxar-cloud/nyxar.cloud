@@ -105,3 +105,11 @@ nyxar PC saves (💾) are stored in the browser's IndexedDB, gzipped, one per op
 
 When you release an update, bump `VERSION` in `public/sw.js` and `NEWS_VERSION` / `NEWS` in `public/js/app.js`
 (that's the "What's new" popup).
+
+## Admin
+
+`/admin.html` is the admin panel: stats, player search, ban/unban, sign out, rename, remove scores,
+clear badges, delete accounts, leaderboard moderation and an activity log. An account is an admin when its
+username is in `ADMIN_USERS` **and** its checked email is `ADMIN_EMAIL` (both in `wrangler.jsonc`).
+Signing up with an admin username emails a code to `ADMIN_EMAIL` first, so only that inbox can create it.
+Admin features run on Cloudflare only.

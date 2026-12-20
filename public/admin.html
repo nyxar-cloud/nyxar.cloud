@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#06050b">
+<title>Admin · nyxar.cloud</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/icon-180.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+  :root { --bg: #06050b; --panel: rgba(255,255,255,.04); --panel-hover: rgba(255,255,255,.08); --border: rgba(255,255,255,.09);
+          --text: #eeedf7; --muted: #8c89a8; --accent: #8b5cf6; --accent2: #22d3ee; --ease: cubic-bezier(.2,.8,.2,1); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh;
+         -webkit-font-smoothing: antialiased;
+         background-image: radial-gradient(circle at 20% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 45%),
+                           radial-gradient(circle at 90% 100%, color-mix(in srgb, var(--accent2) 12%, transparent), transparent 45%); }
+  button { font-family: inherit; }
+  .bar { display: flex; align-items: center; gap: 12px; padding: 12px 18px; padding-top: max(12px, env(safe-area-inset-top));
+         border-bottom: 1px solid var(--border); background: rgba(6,5,11,.7); backdrop-filter: blur(16px); position: sticky; top: 0; z-index: 5; }
+  .icon-btn { height: 38px; min-width: 38px; padding: 0 12px; border-radius: 11px; border: 1px solid var(--border); background: var(--panel); color: var(--text);
+              display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; text-decoration: none; font-weight: 600; font-size: .88rem; transition: .2s; }
+  .icon-btn:hover { background: var(--panel-hover); }
+  .icon-btn svg { width: 18px; height: 18px; }
+  .bar .t { flex: 1; font-weight: 800; font-size: 1.1rem; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 18px 80px; }
+  h1 { font-size: 2.4rem; letter-spacing: -1.5px; }
+  .lead { color: var(--muted); margin: 6px 0 26px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 22px; padding: 20px; margin-bottom: 18px; }
+  main { max-width: 1000px; }
+  h1 { font-size: 2rem; letter-spacing: -1px; margin-bottom: 4px; }
+  .lead { color: var(--muted); margin-bottom: 22px; }
+  h2 { font-size: 1.05rem; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  h2 small { color: var(--muted); font-weight: 500; font-size: .8rem; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-bottom: 18px; }
+  .tile { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 14px; }
+  .tile b { display: block; font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+  .tile span { color: var(--muted); font-size: .78rem; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
+  .chart { display: flex; align-items: flex-end; gap: 5px; height: 120px; padding-top: 10px; }
+  .chart div { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
+  .chart i { width: 100%; border-radius: 6px 6px 2px 2px; background: linear-gradient(var(--accent2), var(--accent)); min-height: 3px; }
+  .chart span { font-size: .62rem; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  th { text-align: left; color: var(--muted); font-weight: 600; font-size: .75rem; text-transform: uppercase; letter-spacing: .5px; padding: 8px 8px; border-bottom: 1px solid var(--border); }
+  td { padding: 9px 8px; border-bottom: 1px solid rgba(255,255,255,.05); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  td.num { font-variant-numeric: tabular-nums; text-align: right; }
+  .scroll { overflow-x: auto; }
+  .pill { display: inline-block; font-size: .68rem; font-weight: 700; padding: 2px 8px; border-radius: 99px; margin-left: 4px; vertical-align: middle; }
+  .pill.ban { background: rgba(239,68,68,.2); color: #fca5a5; }
+  .pill.adm { background: rgba(139,92,246,.25); color: #c4b5fd; }
+  .pill.ok { background: rgba(34,197,94,.18); color: #86efac; }
+  .btn { padding: 7px 12px; border-radius: 9px; border: 1px solid var(--border); background: var(--panel); color: var(--text); cursor: pointer; font: 600 .82rem inherit; font-family: inherit; white-space: nowrap; }
+  .btn:hover { background: var(--panel-hover); }
+  .btn.red { border-color: rgba(239,68,68,.4); color: #fca5a5; }
+  .btn.red:hover { background: rgba(239,68,68,.15); }
+  .tools { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .tools input, .tools select { padding: 10px 12px; border-radius: 11px; border: 1px solid var(--border); background: rgba(255,255,255,.04); color: var(--text); font: inherit; outline: none; }
+  .tools input { flex: 1; min-width: 160px; }
+  .tools input:focus { border-color: var(--accent); }
+  select option { background: #111; }
+  a.u { color: inherit; font-weight: 600; text-decoration: none; }
+  a.u:hover { text-decoration: underline; }
+  .muted { color: var(--muted); }
+  .empty { padding: 24px; text-align: center; color: var(--muted); }
+  .pager { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; color: var(--muted); font-size: .85rem; }
+  .log td { font-size: .84rem; }
+  .modal { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.6); backdrop-filter: blur(6px); display: none; place-items: center; padding: 16px; }
+  .modal.open { display: grid; }
+  .sheet { width: min(520px, 100%); max-height: 90vh; overflow-y: auto; background: #0e0c18; border: 1px solid var(--border); border-radius: 22px; padding: 22px; }
+  .sheet h3 { font-size: 1.3rem; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .sheet .meta { color: var(--muted); font-size: .85rem; margin: 6px 0 16px; line-height: 1.6; }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
+  .actions .btn { padding: 11px; }
+  #toast { position: fixed; bottom: 24px; left: 50%; transform: translate(-50%, 20px); opacity: 0; z-index: 60; pointer-events: none;
+           background: rgba(20,18,32,.96); border: 1px solid var(--border); padding: 11px 18px; border-radius: 12px; font-size: .9rem; transition: .3s; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } .hide-sm { display: none; } h1 { font-size: 1.6rem; } }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <a class="icon-btn" href="/" title="Back to nyxar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></a>
+    <div class="t">🛡️ Admin</div>
+    <button class="icon-btn" id="refresh" title="Refresh">↻</button>
+    <button class="icon-btn" id="acctBtn">Sign in</button>
+  </div>
+  <main id="out"><div class="empty">Loading…</div></main>
+  <div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
+  <div id="toast"></div>
+
+<script type="module">
+  import { games } from "/js/games.js";
+  import { account, api, GAME_NAMES } from "/js/account.js";
+
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmt = n => Number(n || 0).toLocaleString();
+  const when = t => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }); };
+  const ago = t => { const m = Math.round((Date.now() - new Date(t)) / 60000); return m < 1 ? "just now" : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
+  const gname = g => GAME_NAMES[g] || g;
+  const themes = [["#8b5cf6","#22d3ee"],["#ec4899","#f97316"],["#22c55e","#06b6d4"],["#3b82f6","#a855f7"],
+                  ["#ef4444","#f59e0b"],["#14b8a6","#84cc16"],["#f43f5e","#8b5cf6"],["#e5e7eb","#9ca3af"]];
+  try { const t = themes[JSON.parse(localStorage.getItem("nyxar_theme")) || 0] || themes[0];
+        document.documentElement.style.setProperty("--accent", t[0]); document.documentElement.style.setProperty("--accent2", t[1]); } catch {}
+  let tt; const toast = m => { $("toast").textContent = m; $("toast").classList.add("show"); clearTimeout(tt); tt = setTimeout(() => $("toast").classList.remove("show"), 2400); };
+  window.__nyxarToast = toast;
+
+  const ui = { q: "", filter: "", page: 0, board: Object.keys(GAME_NAMES)[0] };
+  const ACTION_TEXT = { ban: "Banned", unban: "Unbanned", signout: "Signed out", "remove-score": "Removed score", rename: "Renamed", "clear-badges": "Cleared badges", delete: "Deleted", "admin-created": "Admin account created" };
+
+  async function act(action, username, extra = {}) {
+    try { await api("/api/admin/action", { action, username, ...extra }); toast(`✅ ${ACTION_TEXT[action]}: ${username}`); return true; }
+    catch (e) { toast(`⚠️ ${e.message}`); return false; }
+  }
+
+  function shell() {
+    $("out").innerHTML = `
+      <h1>Admin panel</h1><p class="lead">Manage players, scores and leaderboards on nyxar.cloud.</p>
+      <div class="tiles" id="tiles"></div>
+      <div class="grid2">
+        <div class="card"><h2>New players<small>last 14 days</small></h2><div class="chart" id="chart"></div></div>
+        <div class="card"><h2>Games</h2><div class="scroll"><table id="games"></table></div></div>
+      </div>
+      <div class="card"><h2>Players<small id="ptotal"></small></h2>
+        <form class="tools" id="pfind"><input name="q" placeholder="Search usernames…" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <select name="filter"><option value="">Everyone</option><option value="banned">Banned</option><option value="email">Has email</option></select>
+          <button class="btn">Search</button></form>
+        <div class="scroll"><table id="players"></table></div>
+        <div class="pager" id="pager"></div></div>
+      <div class="card"><h2>Leaderboard moderation<select id="boardSel" class="btn">${Object.keys(GAME_NAMES).map(g => `<option value="${g}">${esc(gname(g))}</option>`).join("")}</select></h2>
+        <div class="scroll"><table id="board"></table></div></div>
+      <div class="card"><h2>Activity log<small>admin actions</small></h2><div class="scroll"><table class="log" id="log"></table></div></div>`;
+    $("pfind").onsubmit = e => { e.preventDefault(); ui.q = e.target.q.value.trim(); ui.filter = e.target.filter.value; ui.page = 0; loadPlayers(); };
+    $("boardSel").onchange = e => { ui.board = e.target.value; loadBoard(); };
+    $("out").addEventListener("click", onClick);
+  }
+
+  async function loadOverview() {
+    const d = await api("/api/admin/overview");
+    const c = d.counts;
+    $("tiles").innerHTML = [["Players", c.players], ["New this week", c.week], ["New today", c.today], ["Checked emails", c.emails],
+      ["Banned", c.banned], ["Leaderboard scores", c.scores], ["Signed in now", c.sessions]]
+      .map(([k, v]) => `<div class="tile"><b>${fmt(v)}</b><span>${k}</span></div>`).join("");
+    const days = []; for (let i = 13; i >= 0; i--) { const k = new Date(Date.now() - i * 86400_000).toISOString().slice(0, 10); days.push([k, (d.days.find(x => x.d === k) || {}).n || 0]); }
+    const max = Math.max(1, ...days.map(x => x[1]));
+    $("chart").innerHTML = days.map(([k, n]) => `<div title="${k}: ${n}"><span>${n || ""}</span><i style="height:${n / max * 100}%"></i><span>${k.slice(8)}</span></div>`).join("");
+    const byGame = Object.fromEntries(d.games.map(g => [g.game, g]));
+    $("games").innerHTML = `<tr><th>Game</th><th class="num">Players</th><th class="num">Top score</th><th></th></tr>` + Object.keys(GAME_NAMES).map(g =>
+      `<tr><td>${esc(gname(g))}</td><td class="num">${fmt(byGame[g]?.players)}</td><td class="num">${fmt(byGame[g]?.top)}</td><td class="num"><button class="btn" data-board="${g}">Moderate</button></td></tr>`).join("");
+    $("log").innerHTML = d.log.length ? `<tr><th>When</th><th>Admin</th><th>Action</th><th>Player</th><th class="hide-sm">Detail</th></tr>` + d.log.map(l =>
+      `<tr><td class="muted">${ago(l.at)}</td><td>${esc(l.admin)}</td><td>${esc(ACTION_TEXT[l.action] || l.action)}</td><td>${esc(l.target)}</td><td class="muted hide-sm">${esc(l.detail)}</td></tr>`).join("")
+      : `<tr><td class="empty">Nothing yet.</td></tr>`;
+  }
+
+  async function loadPlayers() {
+    const d = await api(`/api/admin/users?q=${encodeURIComponent(ui.q)}&filter=${ui.filter}&page=${ui.page}`);
+    $("ptotal").textContent = `${fmt(d.total)} found`;
+    $("players").innerHTML = d.users.length ? `<tr><th>Player</th><th class="hide-sm">Joined</th><th class="hide-sm">Email</th><th class="num">Scores</th><th class="num hide-sm">Badges</th><th></th></tr>` + d.users.map(u => `
+      <tr><td><a class="u" href="/profile.html?u=${encodeURIComponent(u.username)}" target="_blank">${esc(u.username)}</a>${u.admin ? `<span class="pill adm">admin</span>` : ""}${u.banned ? `<span class="pill ban">banned</span>` : ""}</td>
+        <td class="muted hide-sm">${when(u.since)}</td>
+        <td class="hide-sm">${u.email ? `${esc(u.email)} ${u.emailVerified ? `<span class="pill ok">✓</span>` : `<span class="muted">(unchecked)</span>`}` : `<span class="muted">—</span>`}</td>
+        <td class="num">${u.scores}</td><td class="num hide-sm">${u.badges}</td>
+        <td class="num"><button class="btn" data-manage="${esc(u.username)}">Manage</button></td></tr>`).join("")
+      : `<tr><td class="empty">No players found.</td></tr>`;
+    const pages = Math.ceil(d.total / 25);
+    $("pager").innerHTML = pages > 1 ? `<button class="btn" data-page="-1" ${ui.page ? "" : "disabled"}>← Newer</button><span>Page ${ui.page + 1} of ${pages}</span><button class="btn" data-page="1" ${ui.page + 1 < pages ? "" : "disabled"}>Older →</button>` : "";
+  }
+
+  async function loadBoard() {
+    $("boardSel").value = ui.board;
+    const d = await api(`/api/leaderboard?game=${ui.board}&limit=50`);
+    $("board").innerHTML = d.entries.length ? `<tr><th>#</th><th>Player</th><th class="num">Score</th><th class="hide-sm">When</th><th></th></tr>` + d.entries.map(e =>
+      `<tr><td class="muted">${e.rank}</td><td><a class="u" href="/profile.html?u=${encodeURIComponent(e.username)}" target="_blank">${esc(e.username)}</a></td>
+        <td class="num">${fmt(e.score)}</td><td class="muted hide-sm">${ago(e.at)}</td>
+        <td class="num"><button class="btn red" data-rmscore="${esc(e.username)}" data-game="${ui.board}">Remove</button></td></tr>`).join("")
+      : `<tr><td class="empty">No scores on this board yet.</td></tr>`;
+  }
+
+  async function manage(name) {
+    $("sheet").innerHTML = `<div class="empty">Loading…</div>`; $("modal").classList.add("open");
+    let d; try { d = await api(`/api/admin/user?u=${encodeURIComponent(name)}`); } catch (e) { $("sheet").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+    const u = d.user;
+    $("sheet").innerHTML = `
+      <h3><span>${esc(u.username)}${u.admin ? `<span class="pill adm">admin</span>` : ""}${u.banned ? `<span class="pill ban">banned</span>` : ""}</span><button class="btn" data-close>✕</button></h3>
+      <div class="meta">Joined ${when(u.since)} · ${u.email ? `Email ${esc(u.email)} ${u.emailVerified ? "(checked)" : "(not checked)"}` : "No email"} · ${u.badges.length} badges<br>
+        <a href="/profile.html?u=${encodeURIComponent(u.username)}" target="_blank" style="color:var(--accent2)">View public profile ↗</a></div>
+      <table>${d.scores.length ? `<tr><th>Game</th><th class="num">Score</th><th class="num">Rank</th><th></th></tr>` + d.scores.map(s =>
+        `<tr><td>${esc(gname(s.game))}</td><td class="num">${fmt(s.score)}</td><td class="num">#${s.rank}</td>
+          <td class="num">${u.admin ? "" : `<button class="btn red" data-rmscore="${esc(u.username)}" data-game="${esc(s.game)}">Remove</button>`}</td></tr>`).join("")
+        : `<tr><td class="empty">No leaderboard scores.</td></tr>`}</table>
+      ${u.admin ? `<p class="meta" style="margin-top:16px">Admin accounts can't be changed from here.</p>` : `<div class="actions">
+        <button class="btn" data-do="signout">Sign out everywhere</button>
+        <button class="btn" data-do="rename">Rename</button>
+        <button class="btn" data-do="clear-badges">Clear badges</button>
+        <button class="btn red" data-do="remove-all">Remove all scores</button>
+        <button class="btn red" data-do="${u.banned ? "unban" : "ban"}">${u.banned ? "Unban" : "Ban"}</button>
+        <button class="btn red" data-do="delete">Delete account</button></div>`}`;
+    $("sheet").dataset.user = u.username;
+  }
+
+  async function onClick(e) {
+    const t = e.target.closest("[data-manage],[data-page],[data-board],[data-rmscore],[data-do],[data-close]");
+    if (!t) return;
+    if (t.dataset.close !== undefined) return $("modal").classList.remove("open");
+    if (t.dataset.manage) return manage(t.dataset.manage);
+    if (t.dataset.page) { ui.page += +t.dataset.page; return loadPlayers(); }
+    if (t.dataset.board) { ui.board = t.dataset.board; await loadBoard(); return $("boardSel").scrollIntoView({ behavior: "smooth", block: "center" }); }
+    if (t.dataset.rmscore) {
+      if (!confirm(`Remove ${t.dataset.rmscore}'s ${gname(t.dataset.game)} score?`)) return;
+      if (await act("remove-score", t.dataset.rmscore, { game: t.dataset.game })) { refresh(); if ($("modal").classList.contains("open")) manage(t.dataset.rmscore); }
+      return;
+    }
+    if (t.dataset.do) {
+      const name = $("sheet").dataset.user, a = t.dataset.do;
+      let ok = false;
+      if (a === "rename") { const n = prompt(`New username for ${name}:`, name); if (!n || n === name) return; ok = await act("rename", name, { newName: n }); if (ok) { refresh(); return manage(n); } return; }
+      if (a === "remove-all") { if (!confirm(`Remove ALL of ${name}'s leaderboard scores?`)) return; ok = await act("remove-score", name, { game: "*" }); }
+      else if (a === "delete") { if (prompt(`This permanently deletes ${name} and all their scores.\n\nType the username to confirm:`) !== name) return toast("Not deleted"); ok = await act("delete", name); if (ok) { $("modal").classList.remove("open"); return refresh(); } return; }
+      else if (a === "ban") { if (!confirm(`Ban ${name}? They'll be signed out, can't sign in, and disappear from leaderboards.`)) return; ok = await act("ban", name); }
+      else ok = await act(a, name);
+      if (ok) { refresh(); manage(name); }
+    }
+  }
+  $("modal").addEventListener("click", e => { if (e.target === $("modal")) $("modal").classList.remove("open"); else onClick(e); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") $("modal").classList.remove("open"); });
+
+  const refresh = () => Promise.all([loadOverview(), loadPlayers(), loadBoard()]).catch(e => toast(e.message));
+  $("refresh").onclick = refresh;
+  $("acctBtn").onclick = () => account.open();
+  let built = false;
+  account.onChange(s => {
+    $("acctBtn").textContent = s.user ? `👤 ${s.user.username}` : "Sign in";
+    if (!s.loaded) return;
+    if (!s.user || !s.user.admin) { built = false; $("out").innerHTML = `<div class="card empty">🔒 This page is for nyxar admins only.<br><br>${s.user ? "" : `<button class="btn" onclick="document.getElementById('acctBtn').click()">Sign in</button>`}</div>`; return; }
+    if (!built) { built = true; shell(); refresh(); }
+  });
+</script>
+</body>
+</html>

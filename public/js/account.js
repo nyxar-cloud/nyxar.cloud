@@ -44,6 +44,7 @@ const css = `
 .acct-stats b { display: block; font-size: 1.1rem; }
 .acct-stats span { font-size: .72rem; color: #8c89a8; }
 .acct form[data-pwform] { margin: 4px 0 6px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.03); }
+.acct .admin-link { background: linear-gradient(135deg, rgba(139,92,246,.35), rgba(34,211,238,.2)); border-color: rgba(139,92,246,.6); }
 .acct .opt { color: #8c89a8; font-weight: 500; }
 .acct .linkbtn { background: none; border: 0; color: #a5b4fc; cursor: pointer; font: inherit; font-size: .84rem; padding: 0; margin-top: 10px; text-decoration: underline; text-underline-offset: 3px; }
 .acct form[data-form] .linkbtn { display: block; margin: 12px auto 0; }
@@ -129,7 +130,8 @@ function render() {
       <h3>Your best scores</h3>
       <div class="bests">${rows.length ? rows.map(([g, s]) => `<div class="best"><span>${esc(GAME_NAMES[g] || g)}</span><b>${fmt(s)}</b></div>`).join("")
         : `<div class="none">No scores yet. Play ${Object.values(GAME_NAMES).join(", ")} to get on the leaderboards.</div>`}</div>
-      <a class="ghost" href="/profile.html?u=${encodeURIComponent(state.user.username)}" style="margin-top:16px">👤 Your profile & badges</a>
+      ${state.user.admin ? `<a class="ghost admin-link" href="/admin.html" style="margin-top:16px">🛡️ Admin panel</a>` : ""}
+      <a class="ghost" href="/profile.html?u=${encodeURIComponent(state.user.username)}" ${state.user.admin ? "" : `style="margin-top:16px"`}>👤 Your profile & badges</a>
       <a class="ghost" href="/leaderboard.html">🏆 View leaderboards</a>
       <button class="ghost" data-act="settings" ${window.__nyxarOpenSettings ? "" : "hidden"}>⚙️ Settings</button>
       <button class="ghost" data-act="pw">🔑 Change password</button>
@@ -279,7 +281,18 @@ async function onSubmit(e) {
   try {
     const body = { username: f.username.value.trim(), password: f.password.value };
     if (view === "signup" && f.email && f.email.value.trim()) { body.email = f.email.value.trim(); lastEmail = body.email; }
+    if (view === "signup" && f.code) body.code = f.code.value.trim();
     const data = await api(view === "signup" ? "/api/signup" : "/api/login", body);
+    if (data.needCode) {
+      // Admin accounts: a code was emailed to the admin inbox
+      if (!f.code) {
+        err.insertAdjacentHTML("beforebegin", `<label for="acct-code">Code</label><input id="acct-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>`);
+        btn.textContent = "Finish";
+      }
+      err.textContent = "";
+      toast("📧 " + data.message); f.code.focus(); btn.disabled = false;
+      return;
+    }
     state.user = data.user; state.best = data.best || {}; state.badges = [];
     try { state.badges = (await api("/api/me")).badges || []; } catch {}
     syncBadges();
