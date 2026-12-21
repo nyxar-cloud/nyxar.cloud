@@ -112,3 +112,9 @@ export const SPECIAL = {
   helper:  { icon: "🛠️", name: "Helper",              desc: "Helps make nyxar better" },
   creator: { icon: "🎨", name: "Creator",             desc: "Makes cool stuff for nyxar" },
 };
+
+// Owner perk: unlock every achievement on this device
+export function unlockAll() {
+  update(s => { for (const a of ACHIEVEMENTS) if (!s.unlocked[a.id]) s.unlocked[a.id] = Date.now(); });
+  try { window.dispatchEvent(new Event("nyxar:badges")); } catch {}
+}

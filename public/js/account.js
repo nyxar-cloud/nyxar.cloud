@@ -84,7 +84,7 @@ function showNotices(list) {
   o.style.cssText = "position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.65);backdrop-filter:blur(6px);display:grid;place-items:center;padding:18px;font-family:system-ui,-apple-system,'Segoe UI',sans-serif";
   o.innerHTML = `<div role="dialog" aria-modal="true" style="width:min(420px,100%);background:#0e0c18;border:1px solid rgba(255,255,255,.12);border-radius:22px;padding:24px;color:#eeedf7;box-shadow:0 30px 90px rgba(0,0,0,.6)">
     <div style="font-size:2rem">📬</div><h2 style="margin:8px 0 4px;font-size:1.3rem">Message from nyxar</h2>
-    <p style="margin:0 0 14px;color:#8c89a8;font-size:.85rem">From the nyxar admins</p><div data-list></div>
+    <p style="margin:0 0 14px;color:#8c89a8;font-size:.85rem">From the nyxar team</p><div data-list></div>
     <button style="width:100%;margin-top:16px;padding:13px;border:0;border-radius:12px;background:#fff;color:#000;font:700 1rem inherit;cursor:pointer">Got it</button></div>`;
   const box = o.querySelector("[data-list]");
   for (const n of list) {
@@ -195,7 +195,7 @@ function render() {
       <h3>Your best scores</h3>
       <div class="bests">${rows.length ? rows.map(([g, s]) => `<div class="best"><span>${esc(GAME_NAMES[g] || g)}</span><b>${fmt(s)}</b></div>`).join("")
         : `<div class="none">No scores yet. Play ${Object.values(GAME_NAMES).join(", ")} to get on the leaderboards.</div>`}</div>
-      ${state.user.admin ? `<a class="ghost admin-link" href="/admin.html" style="margin-top:16px">🛡️ Admin panel</a>` : ""}
+      ${state.user.admin ? `<a class="ghost admin-link" href="/admin.html" style="margin-top:16px">${state.user.role === "owner" ? "👑 Owner panel" : state.user.role === "mod" ? "🔨 Mod panel" : "🛡️ Admin panel"}</a>` : ""}
       <a class="ghost" href="/profile.html?u=${encodeURIComponent(state.user.username)}" ${state.user.admin ? "" : `style="margin-top:16px"`}>👤 Your profile & badges</a>
       <a class="ghost" href="/leaderboard.html">🏆 View leaderboards</a>
       <button class="ghost" data-act="settings" ${window.__nyxarOpenSettings ? "" : "hidden"}>⚙️ Settings</button>

@@ -130,9 +130,19 @@ const maskEmail = e => { if (!e) return null; const [a, d] = e.split("@"); retur
 let ENV = {};
 const adminNames = env => String(env.ADMIN_USERS || "").toLowerCase().split(",").map(x => x.trim()).filter(Boolean);
 const adminEmail = env => String(env.ADMIN_EMAIL || "").toLowerCase().trim();
-// Admin = an admin username whose checked email is the admin inbox
-const isAdmin = (u, env = ENV) => !!u && adminNames(env).includes(u.username_lower) && !!adminEmail(env) && u.email === adminEmail(env) && !!u.email_verified;
-const privateUser = u => ({ ...publicUser(u), email: maskEmail(u.email), emailVerified: !!u.email_verified, ...(isAdmin(u) ? { admin: true } : {}) });
+// Owner = an admin username whose checked email is the admin inbox (set in wrangler.jsonc, can't be given away)
+const isOwner = (u, env = ENV) => !!u && adminNames(env).includes(u.username_lower) && !!adminEmail(env) && u.email === adminEmail(env) && !!u.email_verified;
+// Staff roles: owner > admin > mod. Admins and mods are picked by the owner in the panel.
+const ROLES = ["", "mod", "admin", "owner"];
+const level = u => !u ? 0 : isOwner(u) ? 3 : u.role === "admin" ? 2 : u.role === "mod" ? 1 : 0;
+const roleOf = u => ROLES[level(u)];
+const isAdmin = u => level(u) >= 1; // any staff: can open the panel and gets past maintenance
+// Lowest role that can do each admin action
+const PERM = { report: 1, note: 1, notice: 1, ban: 1, unban: 1, signout: 1, "remove-score": 1, rename: 1, "clear-badges": 1,
+  special: 2, "set-score": 2, delete: 2, games: 2, site: 2, filter: 2, caps: 2, "reset-board": 2,
+  "signout-all": 3, role: 3, broadcast: 3, "gift-all": 3, "take-all": 3, lockdown: 3 };
+const ROLE_NAMES = { mod: "Moderator", admin: "Admin", owner: "Owner" };
+const privateUser = u => ({ ...publicUser(u), email: maskEmail(u.email), emailVerified: !!u.email_verified, ...(isAdmin(u) ? { admin: true, role: roleOf(u) } : {}) });
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
 const emailProblem = e => typeof e !== "string" || e.length > 254 || !EMAIL_RE.test(e.trim()) ? "That email doesn't look right." : null;
 
@@ -221,6 +231,7 @@ function setup(db) {
     if (!cols.has("banned")) await db.prepare(`ALTER TABLE users ADD COLUMN banned INTEGER NOT NULL DEFAULT 0`).run();
     if (!cols.has("special")) await db.prepare(`ALTER TABLE users ADD COLUMN special TEXT NOT NULL DEFAULT ''`).run();
     if (!cols.has("note")) await db.prepare(`ALTER TABLE users ADD COLUMN note TEXT NOT NULL DEFAULT ''`).run();
+    if (!cols.has("role")) await db.prepare(`ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT ''`).run();
     await db.prepare(`CREATE TABLE IF NOT EXISTS reports (
       id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, reporter_id INTEGER NOT NULL, target_id INTEGER NOT NULL,
       reason TEXT NOT NULL, details TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open')`).run();
@@ -273,7 +284,7 @@ async function logAdmin(db, admin, action, target, detail) {
 }
 
 // ---------- Admin ----------
-async function adminGet(route, url, db) {
+async function adminGet(route, url, db, me) {
   if (route === "GET /api/admin/overview") {
     const day = Date.now() - 86400_000, week = new Date(Date.now() - 7 * 86400_000).toISOString(), today = new Date(day).toISOString();
     const c = await db.prepare(`SELECT
@@ -290,7 +301,9 @@ async function adminGet(route, url, db) {
     const log = (await db.prepare(`SELECT * FROM admin_log ORDER BY id DESC LIMIT 30`).all()).results;
     const days = (await db.prepare(`SELECT substr(created_at, 1, 10) AS d, count(*) AS n FROM users WHERE created_at > ?1 GROUP BY d ORDER BY d`)
       .bind(new Date(Date.now() - 14 * 86400_000).toISOString()).all()).results;
-    return json(200, { counts: c, games, recent, log, days, site: await siteSettings(db) });
+    const staff = (await db.prepare(`SELECT * FROM users WHERE role != '' OR username_lower IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(adminNames(ENV))).all()).results
+      .filter(isAdmin).map(u => ({ username: u.username, role: roleOf(u) })).sort((a, b) => ROLES.indexOf(b.role) - ROLES.indexOf(a.role));
+    return json(200, { counts: c, games, recent, log, days, site: await siteSettings(db), me: { username: me.username, role: roleOf(me), level: level(me) }, staff, perm: PERM });
   }
   if (route === "GET /api/admin/users") {
     const q = (url.searchParams.get("q") || "").toLowerCase().replace(/[^a-z0-9_.]/g, "").slice(0, 16);
@@ -303,7 +316,7 @@ async function adminGet(route, url, db) {
         FROM users u WHERE ${where} ORDER BY u.id DESC LIMIT ?2 OFFSET ?3`).bind(`%${q}%`, 25, page * 25, Date.now()).all();
     return json(200, { total, page, users: results.map(u => ({
       username: u.username, since: u.created_at, email: maskEmail(u.email), emailVerified: !!u.email_verified,
-      banned: !!u.banned, admin: isAdmin(u), scores: u.nscores, sessions: u.nsessions, badges: badgeList(u).length })) });
+      banned: !!u.banned, admin: isAdmin(u), role: roleOf(u), scores: u.nscores, sessions: u.nsessions, badges: badgeList(u).length })) });
   }
   if (route === "GET /api/admin/user") {
     const u = await userByName(db, url.searchParams.get("u") || "");
@@ -315,7 +328,7 @@ async function adminGet(route, url, db) {
         LEFT JOIN users ru ON ru.id = r.reporter_id WHERE r.target_id = ?1 ORDER BY r.id DESC LIMIT 20`).bind(u.id).all()).results;
     const notices = (await db.prepare(`SELECT id, text, at, seen FROM notices WHERE user_id = ?1 ORDER BY id DESC LIMIT 10`).bind(u.id).all()).results;
     return json(200, { user: { username: u.username, since: u.created_at, email: maskEmail(u.email), emailVerified: !!u.email_verified,
-      banned: !!u.banned, admin: isAdmin(u), badges: badgeList(u), special: specialList(u), note: u.note || "" }, scores: results, reports, notices });
+      banned: !!u.banned, admin: isAdmin(u), role: roleOf(u), badges: badgeList(u), special: specialList(u), note: u.note || "" }, scores: results, reports, notices });
   }
   if (route === "GET /api/admin/reports") {
     const status = ["open", "resolved", "dismissed"].includes(url.searchParams.get("status")) ? url.searchParams.get("status") : "open";
@@ -333,6 +346,7 @@ async function adminGet(route, url, db) {
     return json(200, { players: results });
   }
   if (route === "GET /api/admin/export") {
+    if (level(me) < 3) return json(403, { error: "Only the owner can download backups." });
     const users = (await db.prepare(`SELECT id, username, created_at, banned, badges, special FROM users ORDER BY id`).all()).results;
     const scores = (await db.prepare(`SELECT user_id, game, score, updated_at FROM best_scores`).all()).results;
     const byUser = {};
@@ -345,10 +359,42 @@ async function adminGet(route, url, db) {
   return json(404, { error: "Not found." });
 }
 
-const ADMIN_ACTIONS = new Set(["ban", "unban", "signout", "remove-score", "rename", "clear-badges", "delete", "note", "special", "notice", "set-score"]);
+const ADMIN_ACTIONS = new Set(["role", "ban", "unban", "signout", "remove-score", "rename", "clear-badges", "delete", "note", "special", "notice", "set-score"]);
 const BANNER_LEVELS = new Set(["info", "warn", "party"]);
 async function adminAction(db, admin, body) {
   const { action } = body;
+  if (!(action in PERM)) return json(400, { error: "Unknown action." });
+  if (level(admin) < PERM[action]) return json(403, { error: `Only ${PERM[action] === 3 ? "the owner" : "admins"} can do that.` });
+  // ----- Owner powers -----
+  if (action === "broadcast") {
+    const text = String(body.text || "").trim().slice(0, 500);
+    if (!text) return json(400, { error: "Write a message first." });
+    const r = await db.prepare(`INSERT INTO notices (user_id, text, at) SELECT id, ?1, ?2 FROM users WHERE banned = 0 AND id != ?3`).bind(text, Date.now(), admin.id).run();
+    await logAdmin(db, admin.username, "broadcast", "everyone", `${r.meta.changes} players: ${text.slice(0, 60)}`);
+    return json(200, { ok: true, sent: r.meta.changes });
+  }
+  if (action === "gift-all" || action === "take-all") {
+    if (!SPECIAL_BADGES.includes(body.badge)) return json(400, { error: "Unknown badge." });
+    const r = action === "gift-all"
+      ? await db.prepare(`UPDATE users SET special = CASE WHEN special = '' THEN ?1 ELSE special || ',' || ?1 END
+          WHERE banned = 0 AND (',' || special || ',') NOT LIKE ('%,' || ?1 || ',%')`).bind(body.badge).run()
+      : await db.prepare(`UPDATE users SET special = trim(replace(',' || special || ',', ',' || ?1 || ',', ','), ',')
+          WHERE (',' || special || ',') LIKE ('%,' || ?1 || ',%')`).bind(body.badge).run();
+    await logAdmin(db, admin.username, action, "everyone", `${body.badge} (${r.meta.changes} players)`);
+    return json(200, { ok: true, changed: r.meta.changes });
+  }
+  if (action === "lockdown") {
+    const cur = await siteSettings(db), on = !!body.on;
+    await saveSite(db, { ...cur, maintenance: on, maintenanceFrom: 0, maintenanceUntil: 0, signups: !on, scores: !on ? true : cur.scores });
+    let out = 0;
+    if (on) {
+      const { results } = await db.prepare(`SELECT DISTINCT u.* FROM sessions s JOIN users u ON u.id = s.user_id`).all();
+      const keep = results.filter(isAdmin).map(u => u.id);
+      out = (await db.prepare(`DELETE FROM sessions WHERE user_id NOT IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(keep)).run()).meta.changes;
+    }
+    await logAdmin(db, admin.username, "lockdown", "", on ? `ON: site down, sign-ups closed, ${out} sessions signed out` : "OFF: site back, sign-ups open");
+    return json(200, { ok: true, site: effectiveSite(await siteSettings(db)), signedOut: out });
+  }
   // Site-wide actions
   if (action === "site") {
     const cur = await siteSettings(db), n = body.settings || {}, next = { ...cur };
@@ -421,7 +467,7 @@ async function adminAction(db, admin, body) {
   }
   if (action === "signout-all") {
     const { results } = await db.prepare(`SELECT DISTINCT u.* FROM sessions s JOIN users u ON u.id = s.user_id`).all();
-    const keep = results.filter(u => isAdmin(u)).map(u => u.id);
+    const keep = results.filter(isAdmin).map(u => u.id);
     const r = await db.prepare(`DELETE FROM sessions WHERE user_id NOT IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(keep)).run();
     await logAdmin(db, admin.username, "signout-all", "", `${r.meta.changes} sessions`);
     return json(200, { ok: true, removed: r.meta.changes });
@@ -429,6 +475,19 @@ async function adminAction(db, admin, body) {
   if (!ADMIN_ACTIONS.has(action)) return json(400, { error: "Unknown action." });
   const u = typeof body.username === "string" ? await userByName(db, body.username) : null;
   if (!u) return json(404, { error: "No player with that name." });
+  // Staff can only act on players below them. On yourself: notes, messages, badges and scores only.
+  if (u.id === admin.id ? !["note", "special", "notice", "set-score"].includes(action) : level(u) >= level(admin))
+    return json(403, { error: u.id === admin.id ? "You can't do that to yourself." : `You can't do that to ${level(u) === 3 ? "the owner" : `${roleOf(u) === "admin" ? "an" : "a"} ${ROLE_NAMES[roleOf(u)]}`}.` });
+  if (action === "role") {
+    const role = ["", "mod", "admin"].includes(body.role) ? body.role : null;
+    if (role === null) return json(400, { error: "Pick a role." });
+    if (role && u.banned) return json(400, { error: "Unban them first." });
+    await db.prepare(`UPDATE users SET role = ?2 WHERE id = ?1`).bind(u.id, role).run();
+    if (role) await db.prepare(`INSERT INTO notices (user_id, text, at) VALUES (?1, ?2, ?3)`).bind(u.id,
+      `You're now ${role === "admin" ? "an" : "a"} ${ROLE_NAMES[role]} on nyxar! Open the admin panel from your account menu. Please use it kindly.`, Date.now()).run();
+    await logAdmin(db, admin.username, "role", u.username, role ? ROLE_NAMES[role] : "removed staff role");
+    return json(200, { ok: true, role });
+  }
   if (action === "note") {
     await db.prepare(`UPDATE users SET note = ?2 WHERE id = ?1`).bind(u.id, String(body.note || "").slice(0, 1000)).run();
     await logAdmin(db, admin.username, "note", u.username, "");
@@ -449,7 +508,6 @@ async function adminAction(db, admin, body) {
     await logAdmin(db, admin.username, "notice", u.username, text.slice(0, 80));
     return json(200, { ok: true });
   }
-  if (isAdmin(u) && action !== "set-score") return json(400, { error: "You can't do that to an admin account." });
   if (action === "set-score") {
     const score = Number(body.score);
     if (!(body.game in SCORED_GAMES)) return json(400, { error: "Pick a game." });
@@ -461,7 +519,7 @@ async function adminAction(db, admin, body) {
   }
   let detail = "";
   if (action === "ban") await db.batch([
-    db.prepare(`UPDATE users SET banned = 1 WHERE id = ?1`).bind(u.id),
+    db.prepare(`UPDATE users SET banned = 1, role = '' WHERE id = ?1`).bind(u.id),
     db.prepare(`DELETE FROM sessions WHERE user_id = ?1`).bind(u.id)]);
   if (action === "unban") await db.prepare(`UPDATE users SET banned = 0 WHERE id = ?1`).bind(u.id).run();
   if (action === "signout") await db.prepare(`DELETE FROM sessions WHERE user_id = ?1`).bind(u.id).run();
@@ -506,9 +564,11 @@ async function handleApi(req, env, url) {
       if (!db) return json(200, { game, entries: [], players: 0, me: null, accounts: false });
       await setup(db);
       const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get("limit")) || 50));
-      const { results } = await db.prepare(`SELECT u.username, b.score, b.updated_at AS at FROM best_scores b JOIN users u ON u.id = b.user_id
+      const { results } = await db.prepare(`SELECT u.username, u.username_lower, u.email, u.email_verified, u.role, b.score, b.updated_at AS at
+        FROM best_scores b JOIN users u ON u.id = b.user_id
         WHERE b.game = ?1 AND u.banned = 0 ORDER BY b.score DESC, b.updated_at ASC LIMIT ?2`).bind(game, limit).all();
-      const entries = results.map((e, i) => ({ rank: i + 1, username: e.username, score: e.score, at: new Date(e.at).toISOString() }));
+      const entries = results.map((e, i) => ({ rank: i + 1, username: e.username, score: e.score, at: new Date(e.at).toISOString(),
+        ...(isAdmin(e) ? { role: roleOf(e) } : {}) }));
       const user = await currentUser(req, db);
       let me = null;
       if (user) {
@@ -530,7 +590,7 @@ async function handleApi(req, env, url) {
           (SELECT count(*) FROM best_scores o JOIN users ou ON ou.id = o.user_id WHERE o.game = b.game AND o.score > b.score AND ou.banned = 0) + 1 AS rank
           FROM best_scores b WHERE b.user_id = ?1`).bind(u.id).all();
       const scores = Object.fromEntries(results.map(r => [r.game, { score: r.score, rank: r.rank }]));
-      return json(200, { user: publicUser(u), scores, badges: badgeList(u), special: specialList(u), ...(isAdmin(u) ? { admin: true } : {}) });
+      return json(200, { user: publicUser(u), scores, badges: badgeList(u), special: specialList(u), ...(isAdmin(u) ? { admin: true, role: roleOf(u) } : {}) });
     }
 
     if (route === "GET /api/community") {
@@ -548,7 +608,7 @@ async function handleApi(req, env, url) {
     if (url.pathname.startsWith("/api/admin/") && req.method === "GET") {
       const user = await currentUser(req, db);
       if (!isAdmin(user)) return json(403, { error: "Admins only." });
-      return adminGet(route, url, db);
+      return adminGet(route, url, db, user);
     }
 
     // Everything below changes data: only accept same-site JSON requests
@@ -682,7 +742,7 @@ async function handleApi(req, env, url) {
       if (!mailOn(env)) return json(503, { error: "Email isn't turned on yet." });
       if (await limited(db, `mail:${user.id}`, 5, 3_600_000) || await limited(db, `mail-ip:${ip}`, 15, 3_600_000))
         return json(429, { error: "Too many emails. Try again later." });
-      if (isAdmin(user)) return json(400, { error: "The admin account's email can't be changed." });
+      if (isOwner(user)) return json(400, { error: "The owner account's email can't be changed." });
       const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
       const problem = emailProblem(email);
       if (problem) return json(400, { error: problem });
@@ -704,7 +764,7 @@ async function handleApi(req, env, url) {
 
     if (route === "POST /api/email/remove") {
       if (await limited(db, `pw:${ip}`, 8, 600_000)) return json(429, { error: "Too many tries. Wait a few minutes." });
-      if (isAdmin(user)) return json(400, { error: "The admin account's email can't be removed." });
+      if (isOwner(user)) return json(400, { error: "The owner account's email can't be removed." });
       if (typeof body.password !== "string" || body.password.length > 128 || !(await checkPassword(body.password, user.pass_hash)))
         return json(401, { error: "Wrong password." });
       await db.batch([

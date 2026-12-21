@@ -49,6 +49,14 @@
   .mine { margin-top: 16px; padding: 16px 20px; border-radius: 18px; border: 1px solid var(--border); background: var(--panel); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
   .mine b { font-variant-numeric: tabular-nums; }
   .note { color: var(--muted); font-size: .8rem; margin-top: 18px; text-align: center; }
+  .role-tag { display: inline-flex; align-items: center; gap: 4px; font-size: .72rem; font-weight: 800; letter-spacing: .3px; padding: 2px 8px; border-radius: 99px; vertical-align: middle; margin-left: 6px; }
+  .role-tag.owner { background: linear-gradient(90deg, #f59e0b, #ec4899, #8b5cf6); color: #fff; box-shadow: 0 0 14px rgba(236,72,153,.45); }
+  .role-tag.admin { background: rgba(34,211,238,.16); color: #67e8f9; }
+  .role-tag.mod { background: rgba(34,197,94,.16); color: #86efac; }
+  .owner-name { background: linear-gradient(90deg, #f59e0b, #ec4899, #8b5cf6, #22d3ee, #f59e0b); background-size: 200% auto; -webkit-background-clip: text; background-clip: text;
+    -webkit-text-fill-color: transparent; animation: ownerShine 4s linear infinite; font-weight: 800; }
+  @keyframes ownerShine { to { background-position: 200% center; } }
+  @media (prefers-reduced-motion: reduce) { .owner-name { animation: none; } }
 </style>
 </head>
 <body>
@@ -94,6 +102,8 @@
     let data;
     try { data = await api(`/api/leaderboard?game=${encodeURIComponent(game)}&limit=50`); }
     catch { $("board").innerHTML = `<div class="empty">Couldn't load the leaderboard. Try again in a bit.</div>`; return; }
+    const ROLE_TAG = { owner: "👑 OWNER", admin: "🛡️ ADMIN", mod: "🔨 MOD" };
+    const roleTag = r => ROLE_TAG[r] ? `<span class="role-tag ${r}">${ROLE_TAG[r]}</span>` : "";
     const me = account.state.user ? account.state.user.username : null;
     const medal = r => r === 1 ? "🥇" : r === 2 ? "🥈" : r === 3 ? "🥉" : `#${r}`;
     $("board").innerHTML = `
@@ -102,7 +112,7 @@
       ${data.accounts === false ? `<div class="empty">Leaderboards are coming soon 🚧</div>`
         : data.entries.length ? data.entries.map(e => `
         <div class="row ${e.username === me ? "me" : ""}"><span class="rank g${e.rank}">${medal(e.rank)}</span>
-          <a class="name" href="/profile.html?u=${encodeURIComponent(e.username)}">${esc(e.username)}</a><span class="score">${e.score.toLocaleString()}</span></div>`).join("")
+          <a class="name" href="/profile.html?u=${encodeURIComponent(e.username)}"><span class="${e.role === "owner" ? "owner-name" : ""}">${esc(e.username)}</span>${roleTag(e.role)}</a><span class="score">${e.score.toLocaleString()}</span></div>`).join("")
         : `<div class="empty">No scores yet. Be the first! 👑</div>`}`;
     $("mine").innerHTML = data.me ? `<div class="mine"><span>Your best: <b>${data.me.score.toLocaleString()}</b></span><span>Rank <b>#${data.me.rank}</b> of ${data.players}</span></div>`
       : account.state.enabled && !account.state.user ? `<div class="mine"><span>Sign in to get your score on the board.</span><button class="icon-btn" onclick="window.__openAcct()">Sign in</button></div>` : "";

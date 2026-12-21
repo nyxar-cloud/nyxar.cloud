@@ -108,6 +108,15 @@ When you release an update, bump `VERSION` in `public/sw.js` and `NEWS_VERSION` 
 
 ## Admin
 
+**Roles:** 👑 **Owner** (the account named in `ADMIN_USERS` whose checked email is `ADMIN_EMAIL`), then 🛡️ **Admin** and
+🔨 **Moderator**, which the owner hands out from Players → Manage → Staff role.
+- Mods: reports, messages, notes, ban/unban, rename, sign out, remove scores, clear badges.
+- Admins: everything mods can do, plus games, site settings, timed updates, set scores, special badges, reset boards, delete accounts.
+- Owner only: staff roles, message everyone, give/take a special badge for everyone, 🚨 lockdown (site down +
+  sign-ups closed + everyone signed out), sign everyone out, backup download, unlock all achievements.
+Staff can only act on people below their role, and nobody can touch the owner. Staff show a role tag on
+profiles and leaderboards; the owner's name has a rainbow glow.
+
 `/admin.html` is the admin panel: stats, player search, ban/unban, sign out, rename, remove scores,
 clear badges, delete accounts, leaderboard moderation and an activity log. An account is an admin when its
 username is in `ADMIN_USERS` **and** its checked email is `ADMIN_EMAIL` (both in `wrangler.jsonc`).

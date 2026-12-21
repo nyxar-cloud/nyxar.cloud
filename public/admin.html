@@ -133,6 +133,11 @@
   .kv input { padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border); background: rgba(255,255,255,.04); color: var(--text); font: inherit; text-align: right; }
   .kv span small { color: var(--muted); display: block; font-size: .75rem; }
   [hidden] { display: none !important; }
+  .pill.own { background: linear-gradient(90deg, #f59e0b, #ec4899, #8b5cf6); color: #fff; }
+  .pill.mod { background: rgba(34,197,94,.16); color: #86efac; }
+  .btn.big { padding: 14px 22px; font-size: 1rem; font-weight: 700; }
+  .lock.on { border-color: rgba(239,68,68,.7); background: rgba(239,68,68,.1); box-shadow: 0 0 40px rgba(239,68,68,.15); }
+  .lock.on h2::after { content: "LOCKED DOWN"; margin-left: 10px; font-size: .7rem; padding: 3px 8px; border-radius: 99px; background: #ef4444; color: #fff; }
 </style>
 </head>
 <body>
@@ -149,7 +154,7 @@
 <script type="module">
   import { games } from "/js/games.js";
   import { account, api, GAME_NAMES } from "/js/account.js";
-  import { SPECIAL } from "/js/progress.js";
+  import { SPECIAL, unlockAll, ACHIEVEMENTS } from "/js/progress.js";
 
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -170,8 +175,15 @@
   const ACTION_TEXT = { site: "Changed site settings", "reset-board": "Reset leaderboard", "signout-all": "Signed everyone out", games: "Changed games",
     filter: "Changed word filter", caps: "Changed score limits", report: "Updated report", note: "Edited note", "special-give": "Gave badge", "special-take": "Took badge",
     notice: "Sent message", "set-score": "Set score", ban: "Banned", unban: "Unbanned", signout: "Signed out", "remove-score": "Removed score", rename: "Renamed",
-    "clear-badges": "Cleared badges", delete: "Deleted", "admin-created": "Admin account created" };
-  const TABS = [["overview", "📊 Overview"], ["players", "👥 Players"], ["reports", "🚩 Reports"], ["boards", "🏆 Leaderboards"], ["games", "🎮 Games"], ["site", "⚙️ Site"], ["log", "📜 Log"]];
+    "clear-badges": "Cleared badges", delete: "Deleted", "admin-created": "Owner account created", role: "Changed staff role", broadcast: "Messaged everyone",
+    "gift-all": "Gave badge to everyone", "take-all": "Took badge from everyone", lockdown: "Lockdown" };
+  // [tab, label, lowest role level that sees it] — 1 mod, 2 admin, 3 owner
+  const ALL_TABS = [["overview", "📊 Overview", 1], ["players", "👥 Players", 1], ["reports", "🚩 Reports", 1], ["boards", "🏆 Leaderboards", 1], ["games", "🎮 Games", 2],
+    ["site", "⚙️ Site", 2], ["owner", "👑 Owner", 3], ["log", "📜 Log", 1]];
+  const LEVEL = { mod: 1, admin: 2, owner: 3 };
+  const ROLE_PILL = { owner: `<span class="pill own">👑 owner</span>`, admin: `<span class="pill adm">🛡️ admin</span>`, mod: `<span class="pill mod">🔨 mod</span>` };
+  const rolePill = u => ROLE_PILL[u.role] || (u.admin ? ROLE_PILL.admin : "");
+  let TABS = ALL_TABS;
 
   async function act(action, extra = {}, okMsg) {
     try { const r = await api("/api/admin/action", { action, ...extra }); if (okMsg !== false) toast(okMsg || `✅ ${ACTION_TEXT[action] || "Done"}${extra.username ? `: ${extra.username}` : ""}`); return r || true; }
@@ -180,7 +192,7 @@
 
   function shell() {
     $("out").innerHTML = `
-      <h1>Admin panel</h1><p class="lead">Run nyxar.cloud: players, reports, leaderboards, games and site settings.</p>
+      <h1>${ui.lvl === 3 ? "👑 Owner panel" : ui.lvl === 2 ? "Admin panel" : "Mod panel"}</h1><p class="lead">${ui.lvl === 3 ? "You run nyxar.cloud. Everything is unlocked, including the 👑 Owner tab." : ui.lvl === 2 ? "Players, reports, leaderboards, games and site settings." : "Help keep nyxar friendly: reports, players and leaderboards."}</p>
       <nav class="tabs" id="tabs">${TABS.map(([k, v]) => `<button class="tab" data-tab="${k}">${v}${k === "reports" ? `<span class="n" id="repN" hidden></span>` : ""}</button>`).join("")}</nav>
 
       <section class="pane" data-pane="overview">
@@ -244,11 +256,35 @@
             <p class="muted" style="font-size:.85rem;margin-bottom:10px">Scores above these are rejected. Leave blank for the default.</p>
             <div class="kv" id="caps"></div><button class="btn primary" id="capsSave" style="margin-top:10px">Save limits</button></div>
         </div>
-        <div class="card"><h2>💾 Backup &amp; ⚠️ danger zone</h2>
-          <div class="tools"><a class="btn" href="/api/admin/export" download>⬇️ Download backup (players + scores)</a></div>
-          <p class="muted" style="font-size:.8rem;margin:-4px 0 14px">Emails and passwords are never included.</p>
+        <div class="card"><h2>⚠️ Danger zone</h2>
           <div class="tools"><select id="resetGame">${GSLUGS.map(g => `<option value="${g}">${esc(gname(g))}</option>`).join("")}</select>
-            <button class="btn red" id="resetBoard">Reset this leaderboard</button><button class="btn red" id="signoutAll">Sign everyone out</button></div></div>
+            <button class="btn red" id="resetBoard">Reset this leaderboard</button></div></div>
+      </section>
+
+      <section class="pane" data-pane="owner">
+        <div class="card lock" id="lockCard"><h2>🚨 Lockdown<small>panic button</small></h2>
+          <p class="muted" style="margin-bottom:12px">One tap: takes the site down, closes sign-ups and signs out every player. Staff stay signed in. Use it if something goes really wrong.</p>
+          <div class="tools"><button class="btn red big" id="lockOn">🚨 Lock down nyxar</button><button class="btn big" id="lockOff">🟢 Lift lockdown</button></div></div>
+        <div class="grid2">
+          <div class="card"><h2>📢 Message everyone<small>pops up for every player</small></h2>
+            <textarea id="bcText" maxlength="500" rows="4" placeholder="e.g. Thanks for playing! New games are coming this weekend 🎮"></textarea>
+            <button class="btn primary" id="bcSend" style="margin-top:8px">Send to every player</button></div>
+          <div class="card"><h2>🎁 Badge for everyone<small>special badges</small></h2>
+            <p class="muted" style="font-size:.85rem;margin-bottom:10px">Give a special badge to every player at once, e.g. 🎖️ OG to everyone here today.</p>
+            <div class="tools"><select id="giftBadge">${Object.entries(SPECIAL).map(([id, b]) => `<option value="${id}">${b.icon} ${esc(b.name)}</option>`).join("")}</select>
+              <button class="btn primary" id="giftAll">Give to everyone</button><button class="btn red" id="takeAll">Take from everyone</button></div></div>
+        </div>
+        <div class="grid2">
+          <div class="card"><h2>🧑‍🤝‍🧑 Staff team</h2>
+            <p class="muted" style="font-size:.85rem;margin-bottom:10px">Promote players from <b>Players → Manage → Staff role</b>. 🔨 Mods handle reports, bans and renames. 🛡️ Admins can also change games, site settings, scores and badges, and delete accounts. Only you can manage staff, use this tab, or touch the owner account.</p>
+            <div class="scroll"><table id="staff"></table></div></div>
+          <div class="card"><h2>✨ Owner perks</h2>
+            <p class="muted" style="font-size:.85rem;margin-bottom:12px">Your name has a 👑 OWNER tag and a rainbow glow on your profile and on leaderboards.</p>
+            <div class="tools"><button class="btn" id="unlockAll">🏅 Unlock all ${ACHIEVEMENTS.length} achievements for me</button></div>
+            <div class="tools"><a class="btn" href="/api/admin/export" download>💾 Download backup (players + scores)</a>
+              <button class="btn red" id="signoutAll">Sign everyone out</button></div>
+            <p class="muted" style="font-size:.8rem">Backups never include emails or passwords.</p></div>
+        </div>
       </section>
 
       <section class="pane" data-pane="log"><div class="card"><h2>Activity log<input id="logq" class="btn" style="text-align:left;cursor:text" placeholder="Search log…"></h2>
@@ -263,6 +299,7 @@
     $("gsave").onclick = saveGames;
     $("out").addEventListener("click", onClick);
     wireSite();
+    wireOwner();
     showTab(TABS.some(t => t[0] === ui.tab) ? ui.tab : "overview");
   }
 
@@ -270,13 +307,15 @@
     ui.tab = k; history.replaceState(null, "", `#${k}`);
     document.querySelectorAll("[data-tab]").forEach(t => t.classList.toggle("on", t.dataset.tab === k));
     document.querySelectorAll("[data-pane]").forEach(p => p.classList.toggle("on", p.dataset.pane === k));
-    ({ overview: loadOverview, players: loadPlayers, reports: loadReports, boards: loadBoard, games: loadGames, site: loadOverview, log: loadOverview })[k]().catch(e => toast(e.message));
+    ({ overview: loadOverview, players: loadPlayers, reports: loadReports, boards: loadBoard, games: loadGames, site: loadOverview, owner: loadOverview, log: loadOverview })[k]().catch(e => toast(e.message));
   }
 
   /* ---------- Overview ---------- */
   async function loadOverview() {
     const [d, top] = await Promise.all([api("/api/admin/overview"), api("/api/admin/top")]);
     ui.site = d.site; ui.log = d.log;
+    $("staff").innerHTML = d.staff.map(s => `<tr><td><a class="u" data-manage="${esc(s.username)}" href="#">${esc(s.username)}</a>${rolePill(s)}</td></tr>`).join("") || `<tr><td class="empty">No staff yet.</td></tr>`;
+    $("lockCard").classList.toggle("on", !!(d.site.down && !d.site.signups));
     drawSite(d.site); drawLog(); drawCaps(d.site);
     $("repN").hidden = !d.counts.reports; $("repN").textContent = d.counts.reports;
     const c = d.counts;
@@ -298,7 +337,7 @@
   function drawLog() {
     const q = ($("logq").value || "").toLowerCase();
     const rows = ui.log.filter(l => !q || `${l.admin} ${l.action} ${ACTION_TEXT[l.action] || ""} ${l.target} ${l.detail}`.toLowerCase().includes(q));
-    $("log").innerHTML = rows.length ? `<tr><th>When</th><th>Admin</th><th>Action</th><th>Player</th><th class="hide-sm">Detail</th></tr>` + rows.map(l =>
+    $("log").innerHTML = rows.length ? `<tr><th>When</th><th>Staff</th><th>Action</th><th>Player</th><th class="hide-sm">Detail</th></tr>` + rows.map(l =>
       `<tr><td class="muted">${ago(l.at)}</td><td>${esc(l.admin)}</td><td>${esc(ACTION_TEXT[l.action] || l.action)}</td><td>${esc(l.target)}</td><td class="muted hide-sm">${esc(l.detail)}</td></tr>`).join("")
       : `<tr><td class="empty">Nothing here.</td></tr>`;
   }
@@ -308,7 +347,7 @@
     const d = await api(`/api/admin/users?q=${encodeURIComponent(ui.q)}&filter=${ui.filter}&page=${ui.page}`);
     $("ptotal").textContent = `${fmt(d.total)} found`;
     $("players").innerHTML = d.users.length ? `<tr><th>Player</th><th class="hide-sm">Joined</th><th class="hide-sm">Email</th><th class="num">Scores</th><th class="num hide-sm">Badges</th><th></th></tr>` + d.users.map(u => `
-      <tr><td><a class="u" href="/profile.html?u=${encodeURIComponent(u.username)}" target="_blank">${esc(u.username)}</a>${u.admin ? `<span class="pill adm">admin</span>` : ""}${u.banned ? `<span class="pill ban">banned</span>` : ""}</td>
+      <tr><td><a class="u" href="/profile.html?u=${encodeURIComponent(u.username)}" target="_blank">${esc(u.username)}</a>${rolePill(u)}${u.banned ? `<span class="pill ban">banned</span>` : ""}</td>
         <td class="muted hide-sm">${when(u.since)}</td>
         <td class="hide-sm">${u.email ? `${esc(u.email)} ${u.emailVerified ? `<span class="pill ok">✓</span>` : `<span class="muted">(unchecked)</span>`}` : `<span class="muted">—</span>`}</td>
         <td class="num">${u.scores}</td><td class="num hide-sm">${u.badges}</td>
@@ -322,42 +361,47 @@
     $("sheet").innerHTML = `<div class="empty">Loading…</div>`; $("modal").classList.add("open");
     let d; try { d = await api(`/api/admin/user?u=${encodeURIComponent(name)}`); } catch (e) { $("sheet").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
     const u = d.user;
+    const me = account.state.user.username, self = u.username.toLowerCase() === me.toLowerCase();
+    const tl = LEVEL[u.role] || (u.admin ? 2 : 0), above = !self && ui.lvl > tl; // can I act on them?
     $("sheet").dataset.user = u.username;
     $("sheet").innerHTML = `
-      <h3><span>${esc(u.username)}${u.admin ? `<span class="pill adm">admin</span>` : ""}${u.banned ? `<span class="pill ban">banned</span>` : ""}</span><button class="btn" data-close>✕</button></h3>
+      <h3><span>${esc(u.username)}${rolePill(u)}${u.banned ? `<span class="pill ban">banned</span>` : ""}</span><button class="btn" data-close>✕</button></h3>
       <div class="meta">Joined ${when(u.since)} · ${u.email ? `Email ${esc(u.email)} ${u.emailVerified ? "(checked)" : "(not checked)"}` : "No email"} · ${u.badges.length} badges<br>
         <a href="/profile.html?u=${encodeURIComponent(u.username)}" target="_blank" style="color:var(--accent2)">View public profile ↗</a></div>
 
       <div class="sub">Scores</div>
       <table>${d.scores.length ? d.scores.map(s =>
         `<tr><td>${esc(gname(s.game))}</td><td class="num">${fmt(s.score)}</td><td class="num muted">#${s.rank}</td>
-          <td class="num">${u.admin ? "" : `<button class="btn red" data-rmscore="${esc(u.username)}" data-game="${esc(s.game)}">Remove</button>`}</td></tr>`).join("")
+          <td class="num">${!above ? "" : `<button class="btn red" data-rmscore="${esc(u.username)}" data-game="${esc(s.game)}">Remove</button>`}</td></tr>`).join("")
         : `<tr><td class="muted">No leaderboard scores.</td></tr>`}</table>
-      <form class="inline" id="setScore" style="margin-top:8px"><select name="game">${GSLUGS.map(g => `<option value="${g}">${esc(gname(g))}</option>`).join("")}</select>
+      ${ui.lvl < 2 ? "" : `<form class="inline" id="setScore" style="margin-top:8px"><select name="game">${GSLUGS.map(g => `<option value="${g}">${esc(gname(g))}</option>`).join("")}</select>
         <input name="score" type="number" min="0" step="1" placeholder="Score" required><button class="btn">Set score</button></form>
 
       <div class="sub">Special badges</div>
-      <div class="chips">${Object.entries(SPECIAL).map(([id, b]) => `<button class="chip ${u.special.includes(id) ? "on" : ""}" data-special="${id}" title="${esc(b.desc)}">${b.icon} ${esc(b.name)}</button>`).join("")}</div>
+      <div class="chips">${Object.entries(SPECIAL).map(([id, b]) => `<button class="chip ${u.special.includes(id) ? "on" : ""}" data-special="${id}" title="${esc(b.desc)}">${b.icon} ${esc(b.name)}</button>`).join("")}</div>`}
+
+      ${ui.lvl === 3 && !self && !u.banned ? `<div class="sub">Staff role 👑</div>
+      <div class="chips">${[["", "🙂 Player"], ["mod", "🔨 Moderator"], ["admin", "🛡️ Admin"]].map(([r, l]) => `<button class="chip ${(u.role || "") === r ? "on" : ""}" data-role="${r}">${l}</button>`).join("")}</div>` : ""}
 
       <div class="sub">Send a message</div>
       <form class="inline" id="notice"><input name="text" maxlength="500" placeholder="Pops up next time they open nyxar" required><button class="btn">Send</button></form>
       ${d.notices.length ? `<div class="muted" style="font-size:.8rem;margin-top:6px">${d.notices.map(n => `${n.seen ? "✓ Seen" : "• Not seen yet"}: ${esc(n.text.slice(0, 70))}`).join("<br>")}</div>` : ""}
 
-      <div class="sub">Private notes (admins only)</div>
+      <div class="sub">Private notes (staff only)</div>
       <textarea class="notes" id="noteBox" maxlength="1000" placeholder="e.g. Warned about name on Dec 20">${esc(u.note)}</textarea>
       <button class="btn" id="noteSave">Save note</button>
 
       ${d.reports.length ? `<div class="sub">Reports about this player (${d.reports.length})</div>` + d.reports.map(r =>
         `<div class="muted" style="font-size:.82rem;margin-bottom:6px">${r.status === "open" ? "🔴" : "⚪"} ${esc(REASONS[r.reason] || r.reason)} by ${esc(r.reporter || "deleted")} · ${ago(r.at)}${r.details ? `: “${esc(r.details)}”` : ""}</div>`).join("") : ""}
 
-      ${u.admin ? `<p class="meta" style="margin-top:16px">Admin accounts can't be banned, renamed or deleted.</p>` : `<div class="sub">Actions</div><div class="actions">
+      ${!above ? `<p class="meta" style="margin-top:16px">${self ? "This is you. You can't ban, rename or delete yourself here." : u.role === "owner" ? "👑 The owner can't be banned, renamed or deleted." : "Only someone above their role can ban, rename or delete them."}</p>` : `<div class="sub">Actions</div><div class="actions">
         <button class="btn" data-do="signout">Sign out everywhere</button>
         <button class="btn" data-do="rename">Rename</button>
         <button class="btn" data-do="clear-badges">Clear badges</button>
         <button class="btn red" data-do="remove-all">Remove all scores</button>
         <button class="btn red" data-do="${u.banned ? "unban" : "ban"}">${u.banned ? "Unban" : "Ban"}</button>
-        <button class="btn red" data-do="delete">Delete account</button></div>`}`;
-    $("setScore").onsubmit = async e => { e.preventDefault(); const f = e.target;
+        ${ui.lvl >= 2 ? `<button class="btn red" data-do="delete">Delete account</button>` : ""}</div>`}`;
+    if ($("setScore")) $("setScore").onsubmit = async e => { e.preventDefault(); const f = e.target;
       if (!confirm(`Set ${u.username}'s ${gname(f.game.value)} score to ${fmt(f.score.value)}?`)) return;
       if (await act("set-score", { username: u.username, game: f.game.value, score: Number(f.score.value) })) manage(u.username); };
     $("notice").onsubmit = async e => { e.preventDefault(); if (await act("notice", { username: u.username, text: e.target.text.value }, "📬 Message sent")) manage(u.username); };
@@ -507,9 +551,31 @@
     };
   }
 
+  /* ---------- Owner ---------- */
+  function wireOwner() {
+    if (ui.lvl < 3) return;
+    $("bcSend").onclick = async () => {
+      const text = $("bcText").value.trim(); if (!text) return toast("Write a message first");
+      if (!confirm(`Send this to EVERY player?\n\n“${text}”`)) return;
+      const r = await act("broadcast", { text }, false); if (r) { toast(`📢 Sent to ${fmt(r.sent)} players`); $("bcText").value = ""; loadOverview(); }
+    };
+    const gift = async on => {
+      const id = $("giftBadge").value, b = SPECIAL[id];
+      if (!confirm(`${on ? "Give" : "Take"} ${b.icon} ${b.name} ${on ? "to" : "from"} every player?`)) return;
+      const r = await act(on ? "gift-all" : "take-all", { badge: id }, false); if (r) { toast(`${b.icon} ${on ? "Gave" : "Took"} ${b.name} ${on ? "to" : "from"} ${fmt(r.changed)} players`); loadOverview(); }
+    };
+    $("giftAll").onclick = () => gift(true); $("takeAll").onclick = () => gift(false);
+    $("lockOn").onclick = async () => {
+      if (prompt("LOCKDOWN: the site goes down, sign-ups close and every player is signed out.\n\nType LOCKDOWN to confirm:") !== "LOCKDOWN") return toast("Cancelled");
+      const r = await act("lockdown", { on: true }, false); if (r) { toast(`🚨 Locked down. Signed out ${r.signedOut} sessions.`); loadOverview(); }
+    };
+    $("lockOff").onclick = async () => { if (await act("lockdown", { on: false }, "🟢 Lockdown lifted. nyxar is back.")) loadOverview(); };
+    $("unlockAll").onclick = () => { if (confirm(`Unlock all ${ACHIEVEMENTS.length} achievements for your account?`)) { unlockAll(); toast("🏅 All achievements unlocked!"); } };
+  }
+
   /* ---------- Clicks ---------- */
   async function onClick(e) {
-    const t = e.target.closest("[data-manage],[data-page],[data-board],[data-rmscore],[data-do],[data-close],[data-report],[data-special]");
+    const t = e.target.closest("[data-manage],[data-page],[data-board],[data-rmscore],[data-do],[data-close],[data-report],[data-special],[data-role]");
     if (!t) return;
     if (t.tagName === "A" && t.dataset.manage) e.preventDefault();
     if (t.dataset.close !== undefined) return $("modal").classList.remove("open");
@@ -518,6 +584,12 @@
     if (t.dataset.board) { ui.board = t.dataset.board; return showTab("boards"); }
     if (t.dataset.report) { if (await act("report", { id: +t.dataset.report, status: t.dataset.st }, t.dataset.st === "open" ? "Reopened" : t.dataset.st === "resolved" ? "✅ Marked resolved" : "Dismissed")) loadReports(); return; }
     const name = $("sheet").dataset.user;
+    if (t.dataset.role !== undefined) {
+      const r = t.dataset.role, label = { "": "a regular player", mod: "a 🔨 Moderator", admin: "a 🛡️ Admin" }[r];
+      if (t.classList.contains("on") || !confirm(`Make ${name} ${label}?${r ? " They'll get a message and can open the panel from their account menu." : ""}`)) return;
+      if (await act("role", { username: name, role: r }, r ? `${label.slice(2)} added to the team` : "Removed from staff")) { manage(name); loadOverview(); }
+      return;
+    }
     if (t.dataset.special) {
       const on = !t.classList.contains("on");
       if (await act("special", { username: name, badge: t.dataset.special, on }, `${SPECIAL[t.dataset.special].icon} ${on ? "Gave" : "Took away"} ${SPECIAL[t.dataset.special].name}`)) t.classList.toggle("on", on);
@@ -549,8 +621,12 @@
   account.onChange(s => {
     $("acctBtn").textContent = s.user ? `👤 ${s.user.username}` : "Sign in";
     if (!s.loaded) return;
-    if (!s.user || !s.user.admin) { built = false; $("out").innerHTML = `<div class="card empty">🔒 This page is for nyxar admins only.<br><br>${s.user ? "" : `<button class="btn" onclick="document.getElementById('acctBtn').click()">Sign in</button>`}</div>`; return; }
-    if (!built) { built = true; shell(); }
+    if (!s.user || !s.user.admin) { built = false; $("out").innerHTML = `<div class="card empty">🔒 This page is for the nyxar team only.<br><br>${s.user ? "" : `<button class="btn" onclick="document.getElementById('acctBtn').click()">Sign in</button>`}</div>`; return; }
+    if (!built) {
+      built = true; ui.lvl = LEVEL[s.user.role] || 2; TABS = ALL_TABS.filter(t => t[2] <= ui.lvl);
+      document.querySelector(".t").textContent = ui.lvl === 3 ? "👑 Owner" : ui.lvl === 2 ? "🛡️ Admin" : "🔨 Mod";
+      shell();
+    }
   });
 </script>
 </body>
