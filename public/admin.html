@@ -81,6 +81,13 @@
   .site.down { border-color: rgba(239,68,68,.55); background: rgba(239,68,68,.07); }
   .state { font-size: .78rem; font-weight: 700; padding: 4px 10px; border-radius: 99px; }
   .state.up { background: rgba(34,197,94,.16); color: #86efac; }
+  .timed .tools { align-items: center; margin: 4px 0 10px; }
+  .timed label { white-space: nowrap; }
+  .timer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 14px; margin-bottom: 12px; border-radius: 12px;
+    background: rgba(245,158,11,.1); border: 1px solid rgba(245,158,11,.35); }
+  .timer span { flex: 1; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .small { font-size: .82rem; }
+  .state.soon { background: rgba(245,158,11,.2); color: #fcd34d; }
   .state.down { background: rgba(239,68,68,.2); color: #fca5a5; }
   .sw-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,.05); }
   .sw-row b { display: block; font-size: .95rem; }
@@ -211,13 +218,22 @@
         <div class="card site" id="siteCard">
           <h2>Site controls <span id="siteState" class="state"></span></h2>
           <div class="sw-row"><div><b>🛠️ Maintenance mode</b><small>Takes the site offline for everyone except admins. They see a "be right back" page.</small></div><label class="sw"><input type="checkbox" id="swMaint"><span></span></label></div>
+          <div class="timed" id="timedBox">
+            <div class="tools"><label class="muted">⏱️ Timed update:</label>
+              <select id="tMins"><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15" selected>15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="0">Until I turn it off</option></select>
+              <select id="tStart"><option value="0">Start now</option><option value="5">Start in 5 min (warn players)</option><option value="10">Start in 10 min (warn players)</option></select>
+              <button class="btn primary" id="tGo">Start update</button></div>
+            <div class="timer" id="timerNow" hidden><span id="timerText"></span><button class="btn" id="tAdd">+5 min</button><button class="btn" id="tEnd">End now</button></div>
+          </div>
           <textarea id="maintMsg" maxlength="300" rows="2" placeholder="Optional message for the maintenance page, e.g. Back at 5pm with new games!"></textarea>
           <div class="sw-row"><div><b>📝 Sign-ups open</b><small>Let new players create accounts.</small></div><label class="sw"><input type="checkbox" id="swSignups"><span></span></label></div>
           <div class="sw-row"><div><b>🏆 Leaderboards on</b><small>Save new scores. Turn off to pause all boards.</small></div><label class="sw"><input type="checkbox" id="swScores"><span></span></label></div>
           <div class="sub">📣 Announcement banner</div>
           <div class="tools"><input id="bannerText" maxlength="200" placeholder="e.g. New game: Snake is out now!">
             <select id="bannerLevel"><option value="info">📣 Info</option><option value="party">🎉 Party</option><option value="warn">⚠️ Warning</option></select>
+            <select id="bannerFor"><option value="0">Until I clear it</option><option value="1">For 1 hour</option><option value="24">For 1 day</option><option value="168">For 1 week</option></select>
             <button class="btn" id="bannerSave">Show</button><button class="btn" id="bannerClear">Clear</button></div>
+          <div class="muted small" id="bannerEnds"></div>
         </div>
         <div class="grid2">
           <div class="card"><h2>🚫 Username filter<small>on top of the built-in one</small></h2>
@@ -418,14 +434,30 @@
 
   /* ---------- Site ---------- */
   function drawSite(site) {
+    ui.skew = (site.serverNow || Date.now()) - Date.now();
     $("swMaint").checked = site.maintenance; $("swSignups").checked = site.signups; $("swScores").checked = site.scores;
     if (document.activeElement !== $("maintMsg")) $("maintMsg").value = site.maintenanceMessage || "";
     if (document.activeElement !== $("bannerText")) $("bannerText").value = site.banner || "";
     if (document.activeElement !== $("words")) $("words").value = (site.blockedWords || []).join("\n");
     $("bannerLevel").value = site.bannerLevel || "info";
-    $("siteState").className = `state ${site.maintenance ? "down" : "up"}`;
-    $("siteState").textContent = site.maintenance ? "🔴 Maintenance mode" : "🟢 Site is live";
-    $("siteCard").classList.toggle("down", site.maintenance);
+    $("siteCard").classList.toggle("down", !!site.down);
+    $("bannerEnds").textContent = site.banner && site.bannerUntil ? `Banner hides by itself ${new Date(site.bannerUntil - ui.skew).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}` : "";
+    ui.timedSite = site; tickTimer();
+  }
+  // Live countdown for timed updates (runs every second while one is set)
+  function tickTimer() {
+    const site = ui.timedSite; if (!site) return;
+    const now = Date.now() + (ui.skew || 0);
+    const fmt = ms => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+    let state = "up", label = "🟢 Site is live", timer = "";
+    if (site.maintenance && site.maintenanceFrom > now) { state = "soon"; label = "🟡 Update scheduled"; timer = `⏳ Players are being warned. Site goes down in ${fmt(site.maintenanceFrom - now)}` + (site.maintenanceUntil ? `, back ${fmt(site.maintenanceUntil - site.maintenanceFrom)} later.` : "."); }
+    else if (site.maintenance) { state = "down"; label = "🔴 Maintenance mode"; timer = site.maintenanceUntil ? (site.maintenanceUntil > now ? `🛠️ Site is down. Back online by itself in ${fmt(site.maintenanceUntil - now)}` : "🟢 Coming back online…") : "🛠️ Site is down until you turn it off."; }
+    $("siteState").className = `state ${state}`; $("siteState").textContent = label;
+    $("timerNow").hidden = !timer; $("timerText").textContent = timer;
+    $("tAdd").hidden = !site.maintenanceUntil;
+    clearTimeout(ui.tt);
+    if (site.maintenanceUntil && site.maintenanceUntil <= now) { ui.tt = setTimeout(loadOverview, 3000); return; }
+    if (site.maintenance) ui.tt = setTimeout(tickTimer, 1000);
   }
   function drawCaps(site) {
     if ($("caps").contains(document.activeElement)) return;
@@ -441,10 +473,23 @@
       if (on && !confirm("Turn on maintenance mode? Everyone except admins will see a \"be right back\" page until you turn it off.")) { e.target.checked = false; return; }
       setSite({ maintenance: on, maintenanceMessage: $("maintMsg").value }, on ? "🛠️ Maintenance mode is ON" : "🟢 Site is back online");
     };
+    $("tGo").onclick = () => {
+      const minutes = +$("tMins").value, startIn = +$("tStart").value;
+      const what = `${minutes ? `for ${$("tMins").selectedOptions[0].text}` : "until you turn it off"}${startIn ? `, starting in ${startIn} minutes (players get a countdown banner first)` : ", starting right now"}`;
+      if (!confirm(`Take nyxar down for an update ${what}? Admins can still get in.`)) return;
+      setSite({ timed: { minutes, startIn }, maintenanceMessage: $("maintMsg").value }, startIn ? `⏳ Update starts in ${startIn} minutes` : "🛠️ Update started");
+    };
+    $("tEnd").onclick = () => { if (confirm("End the update and bring the site back now?")) setSite({ maintenance: false }, "🟢 Site is back online"); };
+    $("tAdd").onclick = () => {
+      const s = ui.timedSite, now = Date.now() + (ui.skew || 0);
+      const start = s.maintenanceFrom > now ? s.maintenanceFrom : 0;
+      const minutes = Math.max(1, Math.ceil((s.maintenanceUntil - Math.max(now, start)) / 60000)) + 5;
+      setSite({ timed: { minutes, startIn: start ? Math.ceil((start - now) / 60000) : 0 } }, "⏱️ Added 5 minutes");
+    };
     $("maintMsg").onchange = () => setSite({ maintenanceMessage: $("maintMsg").value }, "Saved maintenance message");
     $("swSignups").onchange = e => setSite({ signups: e.target.checked }, e.target.checked ? "📝 Sign-ups opened" : "⏸️ Sign-ups closed");
     $("swScores").onchange = e => setSite({ scores: e.target.checked }, e.target.checked ? "🏆 Leaderboards on" : "⏸️ Leaderboards paused");
-    $("bannerSave").onclick = () => { if (!$("bannerText").value.trim()) return toast("Type a message first"); setSite({ banner: $("bannerText").value.trim(), bannerLevel: $("bannerLevel").value }, "📣 Banner is showing"); };
+    $("bannerSave").onclick = () => { if (!$("bannerText").value.trim()) return toast("Type a message first"); setSite({ banner: $("bannerText").value.trim(), bannerLevel: $("bannerLevel").value, bannerHours: +$("bannerFor").value }, "📣 Banner is showing"); };
     $("bannerClear").onclick = () => { $("bannerText").value = ""; setSite({ banner: "" }, "Banner cleared"); };
     $("wordsSave").onclick = async () => { const r = await act("filter", { words: $("words").value.split(/\s+/) }, false); if (r) { toast(`🚫 Filter saved (${r.words.length} words)`); loadOverview(); } };
     $("capsSave").onclick = async () => {

@@ -120,4 +120,8 @@ feature or re-tag any game, pick the game of the day), per-player **special badg
 Champion, OG, Helper, Creator), **messages** that pop up next time a player visits, private admin notes,
 set a score by hand, a username word filter, per-game score limits, top players, a searchable log and a
 backup download (`/api/admin/export`: usernames, scores and badges, never emails or passwords).
+**Timed updates**: take the site down for 5 to 60 minutes (or until turned off), now or in 5 or 10 minutes.
+Before it starts, players see a countdown banner. While it's down, the maintenance page counts down, and the
+site comes back by itself when time is up (`+5 min` and `End now` in the panel). Banners can also hide by
+themselves after an hour, a day or a week.
 Admin features run on Cloudflare only.

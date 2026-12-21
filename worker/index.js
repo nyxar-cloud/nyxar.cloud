@@ -21,7 +21,7 @@ export default {
       try {
         ENV = env;
         const site = await siteSettings(env.DB);
-        if (site.maintenance && !isAdmin(await currentUser(req, env.DB))) return maintenancePage(site.maintenanceMessage);
+        if (site.down && !isAdmin(await currentUser(req, env.DB))) return maintenancePage(site.maintenanceMessage, site.maintenanceUntil);
       } catch (e) { console.error("site settings:", e); }
     }
     return env.ASSETS.fetch(req);
@@ -29,8 +29,18 @@ export default {
 };
 
 // ---------- Site settings (changed from the admin panel) ----------
-const DEFAULT_SITE = { maintenance: false, maintenanceMessage: "", banner: "", bannerLevel: "info", signups: true, scores: true,
-  games: {}, gotd: "", blockedWords: [], caps: {} };
+const DEFAULT_SITE = { maintenance: false, maintenanceMessage: "", maintenanceFrom: 0, maintenanceUntil: 0,
+  banner: "", bannerLevel: "info", bannerUntil: 0, signups: true, scores: true, games: {}, gotd: "", blockedWords: [], caps: {} };
+// Timed maintenance and banners: work out what's on right now from the saved times
+function effectiveSite(s) {
+  const now = Date.now(), e = { ...s };
+  if (e.maintenance && e.maintenanceUntil && now >= e.maintenanceUntil) { e.maintenance = false; e.maintenanceFrom = 0; e.maintenanceUntil = 0; }
+  e.maintenanceSoon = e.maintenance && e.maintenanceFrom > now ? e.maintenanceFrom : 0; // scheduled, not started yet
+  e.down = e.maintenance && !e.maintenanceSoon; // the site is actually offline right now
+  e.serverNow = now;
+  if (e.bannerUntil && now >= e.bannerUntil) { e.banner = ""; e.bannerUntil = 0; }
+  return e;
+}
 const capFor = (site, game) => Number(site.caps && site.caps[game]) > 0 ? Number(site.caps[game]) : SCORED_GAMES[game];
 // Admin's own blocked words, on top of the built-in filter
 function extraNameProblem(site, name) {
@@ -39,23 +49,27 @@ function extraNameProblem(site, name) {
 }
 let siteCache = null, siteAt = 0;
 async function siteSettings(db) {
-  if (siteCache && Date.now() - siteAt < 10_000) return siteCache;
+  if (siteCache && Date.now() - siteAt < 10_000) return effectiveSite(siteCache);
   await setup(db);
   const r = await db.prepare(`SELECT value FROM settings WHERE key = 'site'`).first();
   let saved = {};
   try { saved = r ? JSON.parse(r.value) : {}; } catch {}
   siteCache = { ...DEFAULT_SITE, ...saved }; siteAt = Date.now();
-  return siteCache;
+  return effectiveSite(siteCache);
 }
 async function saveSite(db, site) {
+  site = { ...site }; delete site.maintenanceSoon; delete site.down; delete site.serverNow;
   await db.prepare(`INSERT INTO settings (key, value) VALUES ('site', ?1) ON CONFLICT (key) DO UPDATE SET value = excluded.value`).bind(JSON.stringify(site)).run();
   siteCache = site; siteAt = Date.now();
 }
-const publicSite = s => ({ maintenance: s.maintenance, banner: s.banner, bannerLevel: s.bannerLevel, signups: s.signups, scores: s.scores,
+// "In" values are milliseconds from now, so players' own clocks don't matter
+const publicSite = s => ({ maintenance: !!s.down, maintenanceIn: s.maintenanceSoon ? s.maintenanceSoon - Date.now() : 0,
+  maintenanceLeft: s.down && s.maintenanceUntil ? s.maintenanceUntil - Date.now() : 0,
+  banner: s.banner, bannerLevel: s.bannerLevel, signups: s.signups, scores: s.scores,
   games: s.games || {}, gotd: s.gotd || "" });
 const specialList = u => String(u.special || "").split(",").filter(x => SPECIAL_BADGES.includes(x));
 
-function maintenancePage(message) {
+function maintenancePage(message, until) {
   const esc = t => String(t || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Be right back · nyxar.cloud</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><meta name="robots" content="noindex">
@@ -63,10 +77,11 @@ function maintenancePage(message) {
 background:radial-gradient(circle at 30% 10%,rgba(139,92,246,.3),transparent 50%),radial-gradient(circle at 80% 90%,rgba(34,211,238,.18),transparent 50%),#06050b;text-align:center;padding:24px}
 .box{max-width:460px}.ic{font-size:64px;animation:b 2.4s ease-in-out infinite}@keyframes b{50%{transform:translateY(-8px) rotate(-6deg)}}
 h1{font-size:2rem;letter-spacing:-1px;margin:14px 0 8px}p{color:#a5a2c2;line-height:1.6;margin:0 0 8px}.msg{color:#eeedf7;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px;margin:18px 0}
-small{color:#6b6888}a{color:#6b6888}</style></head><body><div class="box"><div class="ic">🛠️</div><h1>nyxar is getting an upgrade</h1>
-<p>The site is down for maintenance right now. It'll be back soon!</p>${message ? `<div class="msg">${esc(message)}</div>` : ""}
+small{color:#6b6888}a{color:#6b6888}.cd{margin:16px 0 4px;color:#a5a2c2}.cd b{display:block;font-size:2.6rem;letter-spacing:-1px;color:#eeedf7;font-variant-numeric:tabular-nums;
+background:linear-gradient(90deg,#8b5cf6,#22d3ee);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}</style></head><body><div class="box"><div class="ic">🛠️</div><h1>nyxar is getting an upgrade</h1>
+<p>The site is down for maintenance right now. It'll be back soon!</p>${until ? `<div class="cd">Back in about <b id="cd">…</b></div>` : ""}${message ? `<div class="msg">${esc(message)}</div>` : ""}
 <small>This page checks again every 30 seconds. · <a href="/admin.html">Admin</a></small></div>
-<script>setInterval(()=>fetch(location.href,{cache:"no-store"}).then(r=>{if(r.ok)location.reload()}).catch(()=>{}),30000)</script></body></html>`;
+<script>${until ? `const U=Date.now()+${Number(until) - Date.now()},el=document.getElementById("cd");(function t(){const s=Math.max(0,Math.round((U-Date.now())/1000));el.textContent=s?Math.floor(s/60)+":"+String(s%60).padStart(2,"0"):"any second now…";if(s)setTimeout(t,1000);else setTimeout(()=>location.reload(),4000)})();` : ""}setInterval(()=>fetch(location.href,{cache:"no-store"}).then(r=>{if(r.ok)location.reload()}).catch(()=>{}),30000)</script></body></html>`;
   return new Response(html, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Retry-After": "300" } });
 }
 
@@ -341,10 +356,24 @@ async function adminAction(db, admin, body) {
     if ("maintenanceMessage" in n) next.maintenanceMessage = String(n.maintenanceMessage || "").slice(0, 300);
     if ("banner" in n) next.banner = String(n.banner || "").slice(0, 200);
     if ("bannerLevel" in n && BANNER_LEVELS.has(n.bannerLevel)) next.bannerLevel = n.bannerLevel;
+    // Timed update: {minutes, startIn} (minutes 0 = until turned off)
+    if (n.timed) {
+      const mins = Math.min(Math.max(Math.round(Number(n.timed.minutes) || 0), 0), 24 * 60);
+      const startIn = Math.min(Math.max(Math.round(Number(n.timed.startIn) || 0), 0), 60);
+      next.maintenance = true;
+      next.maintenanceFrom = startIn ? Date.now() + startIn * 60_000 : 0;
+      next.maintenanceUntil = mins ? (next.maintenanceFrom || Date.now()) + mins * 60_000 : 0;
+    }
+    if ("maintenance" in n && !n.maintenance) { next.maintenanceFrom = 0; next.maintenanceUntil = 0; }
+    if ("maintenance" in n && n.maintenance && !n.timed) { next.maintenanceFrom = 0; next.maintenanceUntil = 0; }
+    if ("bannerHours" in n) { const h = Number(n.bannerHours) || 0; next.bannerUntil = h > 0 ? Date.now() + Math.min(h, 24 * 30) * 3_600_000 : 0; }
     await saveSite(db, next);
-    const changed = Object.keys(n).filter(k => JSON.stringify(cur[k]) !== JSON.stringify(next[k]));
-    if (changed.length) await logAdmin(db, admin.username, "site", "", changed.map(k => `${k}: ${typeof next[k] === "boolean" ? (next[k] ? "on" : "off") : JSON.stringify(next[k]).slice(0, 60)}`).join(", "));
-    return json(200, { ok: true, site: next });
+    const changed = Object.keys(n).filter(k => k !== "timed" && k !== "bannerHours").filter(k => JSON.stringify(cur[k]) !== JSON.stringify(next[k]));
+    const parts = changed.map(k => `${k}: ${typeof next[k] === "boolean" ? (next[k] ? "on" : "off") : JSON.stringify(next[k]).slice(0, 60)}`);
+    if (n.timed) parts.unshift(`timed update: ${Number(n.timed.minutes) ? `${Math.round(Number(n.timed.minutes))} min` : "until turned off"}${Number(n.timed.startIn) ? `, starts in ${Math.round(Number(n.timed.startIn))} min` : ", starts now"}`);
+    if (Number(n.bannerHours) > 0) parts.push(`banner for ${n.bannerHours}h`);
+    if (parts.length) await logAdmin(db, admin.username, "site", "", parts.join(", "));
+    return json(200, { ok: true, site: effectiveSite(next) });
   }
   if (action === "games") {
     const cur = await siteSettings(db), g = body.games;

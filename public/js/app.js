@@ -456,15 +456,14 @@ const sum = progress.summary();
 $("exBadges").textContent = sum.earned ? `${sum.earned} of ${progress.ACHIEVEMENTS.length} badges earned. Keep going!` : `${progress.ACHIEVEMENTS.length} badges to earn as you play.`;
 setTimeout(() => progress.check(toast), 2500);
 
-const NEWS_VERSION = 4;
+const NEWS_VERSION = 5;
 const NEWS = [
-  ["🎮", "3 new games", "Tower Blocks, Dino Run and Snake play right here, with leaderboards."],
-  ["🏅", "Achievements", `${progress.ACHIEVEMENTS.length} badges to earn. They show on your profile.`],
-  ["👤", "Player profiles", "Tap a name on a leaderboard to see their scores and badges."],
-  ["📊", "Play stats", "Time played, most played games and your best scores. Try the “Most played” sort."],
-  ["💾", "PC save states", "Save the nyxar PC and pick up right where you left off."],
-  ["🌌", "New backgrounds", "Stars, Aurora, Grid or Plain. Find it in Settings."],
-  ["🔑", "Change password", "Now in your account menu."],
+  ["📧", "Email on accounts", "Add an email so you can reset your password if you forget it."],
+  ["🚩", "Report players", "See a rude name or a fake score? Hit 🚩 on their profile."],
+  ["⭐", "Special badges", "VIP, OG, Helper, Creator and Tournament Champion, given out by the nyxar team."],
+  ["📬", "Messages", "The nyxar team can send you a note. It pops up next time you visit."],
+  ["⏳", "Update countdowns", "When nyxar is about to update, you get a heads-up timer so you can finish your game."],
+  ["📅", "Game of the day", "A fresh pick on the home page, sometimes chosen by the team."],
 ];
 function showNews() {
   const o = document.createElement("div");
