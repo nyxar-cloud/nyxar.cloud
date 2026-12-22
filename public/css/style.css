@@ -432,3 +432,17 @@ button.foot-link { background: none; border: 0; font: inherit; cursor: pointer; 
 .news li b { display: block; font-size: .95rem; }
 .news li small { color: var(--muted); font-size: .83rem; line-height: 1.45; }
 .news-go { display: block; width: calc(100% - 44px); margin: 6px 22px 22px; padding: 13px; border-radius: 14px; border: 0; background: #fff; color: #000; font: 700 .95rem inherit; font-family: inherit; cursor: pointer; }
+
+/* Player spotlight */
+.spotlight { display: flex; align-items: center; gap: 16px; margin: 0 0 22px; padding: 16px 20px; border-radius: 20px; text-decoration: none; color: var(--text);
+  background: linear-gradient(120deg, rgba(245,158,11,.16), rgba(236,72,153,.12), rgba(139,92,246,.14)); border: 1px solid rgba(245,158,11,.35);
+  transition: transform .25s var(--ease), border-color .25s; }
+.spotlight:hover { transform: translateY(-2px); border-color: rgba(245,158,11,.7); }
+.spotlight.hidden { display: none; }
+.spotlight .sl-ic { font-size: 30px; animation: pulse 2.4s var(--ease) infinite; }
+.spotlight .sl-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.spotlight small { font-size: .72rem; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: #fcd34d; }
+.spotlight b { font-size: 1.15rem; }
+.spotlight em { font-style: normal; color: var(--muted); font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spotlight .sl-go { font-size: .85rem; font-weight: 600; color: #fcd34d; white-space: nowrap; }
+@media (max-width: 600px) { .spotlight .sl-go { display: none; } }

@@ -66,7 +66,7 @@ async function saveSite(db, site) {
 const publicSite = s => ({ maintenance: !!s.down, maintenanceIn: s.maintenanceSoon ? s.maintenanceSoon - Date.now() : 0,
   maintenanceLeft: s.down && s.maintenanceUntil ? s.maintenanceUntil - Date.now() : 0,
   banner: s.banner, bannerLevel: s.bannerLevel, signups: s.signups, scores: s.scores,
-  games: s.games || {}, gotd: s.gotd || "" });
+  games: s.games || {}, gotd: s.gotd || "", spotlight: s.spotlight || null });
 const specialList = u => String(u.special || "").split(",").filter(x => SPECIAL_BADGES.includes(x));
 
 function maintenancePage(message, until) {
@@ -138,7 +138,7 @@ const level = u => !u ? 0 : isOwner(u) ? 3 : u.role === "admin" ? 2 : u.role ===
 const roleOf = u => ROLES[level(u)];
 const isAdmin = u => level(u) >= 1; // any staff: can open the panel and gets past maintenance
 // Lowest role that can do each admin action
-const PERM = { report: 1, note: 1, notice: 1, ban: 1, unban: 1, signout: 1, "remove-score": 1, rename: 1, "clear-badges": 1,
+const PERM = { report: 1, note: 1, notice: 1, warn: 1, spotlight: 3, ban: 1, unban: 1, signout: 1, "remove-score": 1, rename: 1, "clear-badges": 1,
   special: 2, "set-score": 2, delete: 2, games: 2, site: 2, filter: 2, caps: 2, "reset-board": 2,
   "signout-all": 3, role: 3, broadcast: 3, "gift-all": 3, "take-all": 3, lockdown: 3 };
 const ROLE_NAMES = { mod: "Moderator", admin: "Admin", owner: "Owner" };
@@ -232,6 +232,10 @@ function setup(db) {
     if (!cols.has("special")) await db.prepare(`ALTER TABLE users ADD COLUMN special TEXT NOT NULL DEFAULT ''`).run();
     if (!cols.has("note")) await db.prepare(`ALTER TABLE users ADD COLUMN note TEXT NOT NULL DEFAULT ''`).run();
     if (!cols.has("role")) await db.prepare(`ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT ''`).run();
+    if (!cols.has("ban_until")) await db.prepare(`ALTER TABLE users ADD COLUMN ban_until INTEGER NOT NULL DEFAULT 0`).run();
+    if (!cols.has("ban_reason")) await db.prepare(`ALTER TABLE users ADD COLUMN ban_reason TEXT NOT NULL DEFAULT ''`).run();
+    if (!cols.has("warnings")) await db.prepare(`ALTER TABLE users ADD COLUMN warnings INTEGER NOT NULL DEFAULT 0`).run();
+    if (!cols.has("last_seen")) await db.prepare(`ALTER TABLE users ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0`).run();
     await db.prepare(`CREATE TABLE IF NOT EXISTS reports (
       id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, reporter_id INTEGER NOT NULL, target_id INTEGER NOT NULL,
       reason TEXT NOT NULL, details TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open')`).run();
@@ -267,9 +271,22 @@ async function rank(db, game, score) {
 async function currentUser(req, db) {
   const token = readCookie(req, COOKIE);
   if (!token) return null;
-  return db.prepare(`SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?1 AND s.expires_at > ?2 AND u.banned = 0`)
+  const u = await db.prepare(`SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?1 AND s.expires_at > ?2 AND u.banned = 0`)
     .bind(await sha256(token), Date.now()).first();
+  // "Last seen" for the admin panel, saved at most once a minute
+  if (u && Date.now() - (u.last_seen || 0) > 60_000) {
+    try { await db.prepare(`UPDATE users SET last_seen = ?2 WHERE id = ?1`).bind(u.id, Date.now()).run(); } catch {}
+  }
+  return u;
 }
+// Timed bans end by themselves (checked at most once a minute per server)
+let banSweepAt = 0;
+async function sweepBans(db) {
+  if (Date.now() - banSweepAt < 60_000) return;
+  banSweepAt = Date.now();
+  try { await db.prepare(`UPDATE users SET banned = 0, ban_until = 0, ban_reason = '' WHERE banned = 1 AND ban_until > 0 AND ban_until <= ?1`).bind(Date.now()).run(); } catch {}
+}
+const banText = u => `This account is banned${u.ban_until ? ` until ${new Date(u.ban_until).toUTCString().replace(/:\d\d GMT$/, " UTC")}` : ""}.${u.ban_reason ? ` Reason: ${u.ban_reason}` : ""}`;
 async function startSession(db, url, user, status = 200) {
   const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
   await db.prepare(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?1, ?2, ?3)`)
@@ -295,7 +312,9 @@ async function adminGet(route, url, db, me) {
         (SELECT count(*) FROM users WHERE banned = 1) AS banned,
         (SELECT count(*) FROM best_scores) AS scores,
         (SELECT count(*) FROM reports WHERE status = 'open') AS reports,
-        (SELECT count(*) FROM sessions WHERE expires_at > ?3) AS sessions`).bind(week, today, Date.now()).first();
+        (SELECT count(*) FROM sessions WHERE expires_at > ?3) AS sessions,
+        (SELECT count(*) FROM users WHERE last_seen > ?4) AS online`).bind(week, today, Date.now(), Date.now() - 5 * 60_000).first();
+    const online = (await db.prepare(`SELECT username, last_seen FROM users WHERE last_seen > ?1 ORDER BY last_seen DESC LIMIT 30`).bind(Date.now() - 5 * 60_000).all()).results;
     const games = (await db.prepare(`SELECT game, count(*) AS players, max(score) AS top FROM best_scores GROUP BY game`).all()).results;
     const recent = (await db.prepare(`SELECT username, created_at FROM users ORDER BY id DESC LIMIT 8`).all()).results;
     const log = (await db.prepare(`SELECT * FROM admin_log ORDER BY id DESC LIMIT 30`).all()).results;
@@ -303,20 +322,22 @@ async function adminGet(route, url, db, me) {
       .bind(new Date(Date.now() - 14 * 86400_000).toISOString()).all()).results;
     const staff = (await db.prepare(`SELECT * FROM users WHERE role != '' OR username_lower IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(adminNames(ENV))).all()).results
       .filter(isAdmin).map(u => ({ username: u.username, role: roleOf(u) })).sort((a, b) => ROLES.indexOf(b.role) - ROLES.indexOf(a.role));
-    return json(200, { counts: c, games, recent, log, days, site: await siteSettings(db), me: { username: me.username, role: roleOf(me), level: level(me) }, staff, perm: PERM });
+    const staffActivity = level(me) < 3 ? [] : (await db.prepare(`SELECT admin, count(*) AS n, max(at) AS last FROM admin_log WHERE at > ?1 GROUP BY admin ORDER BY n DESC`)
+      .bind(Date.now() - 7 * 86400_000).all()).results;
+    return json(200, { counts: c, games, recent, log, days, online, staffActivity, site: await siteSettings(db), me: { username: me.username, role: roleOf(me), level: level(me) }, staff, perm: PERM });
   }
   if (route === "GET /api/admin/users") {
     const q = (url.searchParams.get("q") || "").toLowerCase().replace(/[^a-z0-9_.]/g, "").slice(0, 16);
     const page = Math.max(0, parseInt(url.searchParams.get("page")) || 0);
     const filter = url.searchParams.get("filter");
-    const where = `username_lower LIKE ?1 ${filter === "banned" ? "AND banned = 1" : filter === "email" ? "AND email_verified = 1" : ""}`;
+    const where = `username_lower LIKE ?1 ${filter === "banned" ? "AND banned = 1" : filter === "email" ? "AND email_verified = 1" : filter === "staff" ? `AND (role != '' OR username_lower IN (${adminNames(ENV).map(n => `'${n.replace(/[^a-z0-9_.]/g, "")}'`).join(",") || "''"}))` : filter === "online" ? `AND last_seen > ${Date.now() - 5 * 60_000}` : ""}`;
     const total = (await db.prepare(`SELECT count(*) AS n FROM users WHERE ${where}`).bind(`%${q}%`).first()).n;
     const { results } = await db.prepare(`SELECT u.*, (SELECT count(*) FROM best_scores b WHERE b.user_id = u.id) AS nscores,
         (SELECT count(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > ?4) AS nsessions
         FROM users u WHERE ${where} ORDER BY u.id DESC LIMIT ?2 OFFSET ?3`).bind(`%${q}%`, 25, page * 25, Date.now()).all();
     return json(200, { total, page, users: results.map(u => ({
       username: u.username, since: u.created_at, email: maskEmail(u.email), emailVerified: !!u.email_verified,
-      banned: !!u.banned, admin: isAdmin(u), role: roleOf(u), scores: u.nscores, sessions: u.nsessions, badges: badgeList(u).length })) });
+      banned: !!u.banned, admin: isAdmin(u), role: roleOf(u), lastSeen: u.last_seen || 0, scores: u.nscores, sessions: u.nsessions, badges: badgeList(u).length })) });
   }
   if (route === "GET /api/admin/user") {
     const u = await userByName(db, url.searchParams.get("u") || "");
@@ -328,7 +349,8 @@ async function adminGet(route, url, db, me) {
         LEFT JOIN users ru ON ru.id = r.reporter_id WHERE r.target_id = ?1 ORDER BY r.id DESC LIMIT 20`).bind(u.id).all()).results;
     const notices = (await db.prepare(`SELECT id, text, at, seen FROM notices WHERE user_id = ?1 ORDER BY id DESC LIMIT 10`).bind(u.id).all()).results;
     return json(200, { user: { username: u.username, since: u.created_at, email: maskEmail(u.email), emailVerified: !!u.email_verified,
-      banned: !!u.banned, admin: isAdmin(u), role: roleOf(u), badges: badgeList(u), special: specialList(u), note: u.note || "" }, scores: results, reports, notices });
+      banned: !!u.banned, banUntil: u.ban_until || 0, banReason: u.ban_reason || "", warnings: u.warnings || 0, lastSeen: u.last_seen || 0,
+      admin: isAdmin(u), role: roleOf(u), badges: badgeList(u), special: specialList(u), note: u.note || "" }, scores: results, reports, notices });
   }
   if (route === "GET /api/admin/reports") {
     const status = ["open", "resolved", "dismissed"].includes(url.searchParams.get("status")) ? url.searchParams.get("status") : "open";
@@ -359,7 +381,7 @@ async function adminGet(route, url, db, me) {
   return json(404, { error: "Not found." });
 }
 
-const ADMIN_ACTIONS = new Set(["role", "ban", "unban", "signout", "remove-score", "rename", "clear-badges", "delete", "note", "special", "notice", "set-score"]);
+const ADMIN_ACTIONS = new Set(["role", "warn", "ban", "unban", "signout", "remove-score", "rename", "clear-badges", "delete", "note", "special", "notice", "set-score"]);
 const BANNER_LEVELS = new Set(["info", "warn", "party"]);
 async function adminAction(db, admin, body) {
   const { action } = body;
@@ -382,6 +404,18 @@ async function adminAction(db, admin, body) {
           WHERE (',' || special || ',') LIKE ('%,' || ?1 || ',%')`).bind(body.badge).run();
     await logAdmin(db, admin.username, action, "everyone", `${body.badge} (${r.meta.changes} players)`);
     return json(200, { ok: true, changed: r.meta.changes });
+  }
+  if (action === "spotlight") {
+    const cur = await siteSettings(db);
+    let spot = null;
+    if (body.username) {
+      const t = await userByName(db, String(body.username));
+      if (!t || t.banned) return json(404, { error: "No player with that name." });
+      spot = { username: t.username, text: String(body.text || "").trim().slice(0, 140) };
+    }
+    await saveSite(db, { ...cur, spotlight: spot });
+    await logAdmin(db, admin.username, "spotlight", spot ? spot.username : "", spot ? spot.text.slice(0, 60) : "cleared");
+    return json(200, { ok: true, spotlight: spot });
   }
   if (action === "lockdown") {
     const cur = await siteSettings(db), on = !!body.on;
@@ -518,10 +552,25 @@ async function adminAction(db, admin, body) {
     return json(200, { ok: true });
   }
   let detail = "";
-  if (action === "ban") await db.batch([
-    db.prepare(`UPDATE users SET banned = 1, role = '' WHERE id = ?1`).bind(u.id),
-    db.prepare(`DELETE FROM sessions WHERE user_id = ?1`).bind(u.id)]);
-  if (action === "unban") await db.prepare(`UPDATE users SET banned = 0 WHERE id = ?1`).bind(u.id).run();
+  if (action === "warn") {
+    const reason = String(body.reason || "").trim().slice(0, 300);
+    if (!reason) return json(400, { error: "Say why you're warning them." });
+    await db.batch([
+      db.prepare(`UPDATE users SET warnings = warnings + 1 WHERE id = ?1`).bind(u.id),
+      db.prepare(`INSERT INTO notices (user_id, text, at) VALUES (?1, ?2, ?3)`).bind(u.id, `⚠️ Warning from the nyxar team: ${reason}`, Date.now())]);
+    await logAdmin(db, admin.username, "warn", u.username, reason.slice(0, 80));
+    return json(200, { ok: true, warnings: (u.warnings || 0) + 1 });
+  }
+  if (action === "ban") {
+    const hours = Math.min(Math.max(Number(body.hours) || 0, 0), 24 * 365);
+    const reason = String(body.reason || "").trim().slice(0, 300);
+    const until = hours ? Date.now() + hours * 3_600_000 : 0;
+    await db.batch([
+      db.prepare(`UPDATE users SET banned = 1, role = '', ban_until = ?2, ban_reason = ?3 WHERE id = ?1`).bind(u.id, until, reason),
+      db.prepare(`DELETE FROM sessions WHERE user_id = ?1`).bind(u.id)]);
+    detail = `${hours ? (hours < 24 ? `${hours}h` : `${Math.round(hours / 24)}d`) : "forever"}${reason ? `: ${reason.slice(0, 60)}` : ""}`;
+  }
+  if (action === "unban") await db.prepare(`UPDATE users SET banned = 0, ban_until = 0, ban_reason = '' WHERE id = ?1`).bind(u.id).run();
   if (action === "signout") await db.prepare(`DELETE FROM sessions WHERE user_id = ?1`).bind(u.id).run();
   if (action === "clear-badges") await db.prepare(`UPDATE users SET badges = '' WHERE id = ?1`).bind(u.id).run();
   if (action === "remove-score") {
@@ -555,6 +604,7 @@ async function handleApi(req, env, url) {
   ENV = env;
   const route = `${req.method} ${url.pathname}`;
   try {
+    if (db) { await setup(db); await sweepBans(db); }
     if (route === "GET /api/status") return json(200, { accounts: !!db, email: !!db && mailOn(env), games: Object.keys(SCORED_GAMES),
       site: db ? publicSite(await siteSettings(db)) : publicSite(DEFAULT_SITE) });
 
@@ -670,7 +720,11 @@ async function handleApi(req, env, url) {
       const user = await userByName(db, username);
       const ok = await checkPassword(password, user && user.pass_hash);
       if (!user || !ok) return json(401, { error: "Wrong username or password." });
-      if (user.banned) return json(403, { error: "This account has been banned." });
+      if (user.banned && user.ban_until && user.ban_until <= Date.now()) {
+        await db.prepare(`UPDATE users SET banned = 0, ban_until = 0, ban_reason = '' WHERE id = ?1`).bind(user.id).run();
+        user.banned = 0;
+      }
+      if (user.banned) return json(403, { error: banText(user), banned: { until: user.ban_until || 0, reason: user.ban_reason || "" } });
       return startSession(db, url, user);
     }
 

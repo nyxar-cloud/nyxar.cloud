@@ -17,6 +17,15 @@ for (const [name, o] of Object.entries(site.games || {})) {
 }
 games.forEach((g, i) => g.rank = i);
 
+/* ---------- Player spotlight (picked by the owner) ---------- */
+if (site.spotlight && site.spotlight.username) {
+  const el = document.getElementById("spotlight"), sp = site.spotlight;
+  const e = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  el.href = `/profile.html?u=${encodeURIComponent(sp.username)}`;
+  el.innerHTML = `<span class="sl-ic">🌟</span><span class="sl-t"><small>Player spotlight</small><b>${e(sp.username)}</b>${sp.text ? `<em>${e(sp.text)}</em>` : ""}</span><span class="sl-go">View profile →</span>`;
+  el.classList.remove("hidden");
+}
+
 /* ---------- Helpers ---------- */
 const $ = id => document.getElementById(id);
 const store = {

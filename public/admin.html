@@ -133,6 +133,9 @@
   .kv input { padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border); background: rgba(255,255,255,.04); color: var(--text); font: inherit; text-align: right; }
   .kv span small { color: var(--muted); display: block; font-size: .75rem; }
   [hidden] { display: none !important; }
+  .online { display: flex; flex-wrap: wrap; gap: 8px; }
+  .online .chip { text-decoration: none; }
+  .banbox { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.4); color: #fca5a5; font-size: .88rem; }
   .pill.own { background: linear-gradient(90deg, #f59e0b, #ec4899, #8b5cf6); color: #fff; }
   .pill.mod { background: rgba(34,197,94,.16); color: #86efac; }
   .btn.big { padding: 14px 22px; font-size: 1rem; font-weight: 700; }
@@ -176,7 +179,8 @@
     filter: "Changed word filter", caps: "Changed score limits", report: "Updated report", note: "Edited note", "special-give": "Gave badge", "special-take": "Took badge",
     notice: "Sent message", "set-score": "Set score", ban: "Banned", unban: "Unbanned", signout: "Signed out", "remove-score": "Removed score", rename: "Renamed",
     "clear-badges": "Cleared badges", delete: "Deleted", "admin-created": "Owner account created", role: "Changed staff role", broadcast: "Messaged everyone",
-    "gift-all": "Gave badge to everyone", "take-all": "Took badge from everyone", lockdown: "Lockdown" };
+    "gift-all": "Gave badge to everyone", "take-all": "Took badge from everyone", lockdown: "Lockdown", warn: "Warned", spotlight: "Player spotlight" };
+  const seen = t => !t ? "never" : Date.now() - t < 5 * 60_000 ? "🟢 online" : ago(t);
   // [tab, label, lowest role level that sees it] — 1 mod, 2 admin, 3 owner
   const ALL_TABS = [["overview", "📊 Overview", 1], ["players", "👥 Players", 1], ["reports", "🚩 Reports", 1], ["boards", "🏆 Leaderboards", 1], ["games", "🎮 Games", 2],
     ["site", "⚙️ Site", 2], ["owner", "👑 Owner", 3], ["log", "📜 Log", 1]];
@@ -201,6 +205,7 @@
           <div class="card"><h2>New players<small>last 14 days</small></h2><div class="chart" id="chart"></div></div>
           <div class="card"><h2>Top players<small>#1 spots · boards</small></h2><div class="scroll"><table id="top"></table></div></div>
         </div>
+        <div class="card"><h2>🟢 Online now<small>active in the last 5 minutes</small></h2><div class="online" id="online"></div></div>
         <div class="grid2">
           <div class="card"><h2>Games</h2><div class="scroll"><table id="games"></table></div></div>
           <div class="card"><h2>Newest players</h2><div class="scroll"><table id="recent"></table></div></div>
@@ -209,7 +214,7 @@
 
       <section class="pane" data-pane="players"><div class="card"><h2>Players<small id="ptotal"></small></h2>
         <form class="tools" id="pfind"><input name="q" placeholder="Search usernames…" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false">
-          <select name="filter"><option value="">Everyone</option><option value="banned">Banned</option><option value="email">Has email</option></select>
+          <select name="filter"><option value="">Everyone</option><option value="online">🟢 Online now</option><option value="staff">Staff</option><option value="banned">Banned</option><option value="email">Has email</option></select>
           <button class="btn">Search</button></form>
         <div class="scroll"><table id="players"></table></div><div class="pager" id="pager"></div></div></section>
 
@@ -275,6 +280,14 @@
               <button class="btn primary" id="giftAll">Give to everyone</button><button class="btn red" id="takeAll">Take from everyone</button></div></div>
         </div>
         <div class="grid2">
+          <div class="card"><h2>🌟 Player spotlight<small>shows on the home page</small></h2>
+            <p class="muted" style="font-size:.85rem;margin-bottom:10px">Show off a player at the top of the home page, e.g. a tournament winner.</p>
+            <form class="tools" id="spForm"><input id="spName" maxlength="16" placeholder="Username" required style="max-width:170px"><input id="spText" maxlength="140" placeholder="Why? e.g. Won the Snake tournament 🐍">
+              <button class="btn primary">Spotlight</button><button type="button" class="btn" id="spClear">Clear</button></form>
+            <p class="muted small" id="spNow"></p></div>
+          <div class="card"><h2>📈 Staff activity<small>last 7 days</small></h2><div class="scroll"><table id="staffAct"></table></div></div>
+        </div>
+        <div class="grid2">
           <div class="card"><h2>🧑‍🤝‍🧑 Staff team</h2>
             <p class="muted" style="font-size:.85rem;margin-bottom:10px">Promote players from <b>Players → Manage → Staff role</b>. 🔨 Mods handle reports, bans and renames. 🛡️ Admins can also change games, site settings, scores and badges, and delete accounts. Only you can manage staff, use this tab, or touch the owner account.</p>
             <div class="scroll"><table id="staff"></table></div></div>
@@ -314,13 +327,20 @@
   async function loadOverview() {
     const [d, top] = await Promise.all([api("/api/admin/overview"), api("/api/admin/top")]);
     ui.site = d.site; ui.log = d.log;
+    $("online").innerHTML = d.online.length ? d.online.map(u => `<a class="chip" data-manage="${esc(u.username)}" href="#">${esc(u.username)} <span class="muted">${ago(u.last_seen)}</span></a>`).join("")
+      : `<span class="muted">Nobody signed in right now.</span>`;
+    if (d.staffActivity) $("staffAct").innerHTML = d.staffActivity.length ? `<tr><th>Staff</th><th class="num">Actions (7 days)</th><th class="num">Last</th></tr>` +
+      d.staffActivity.map(a => `<tr><td>${esc(a.admin)}</td><td class="num">${fmt(a.n)}</td><td class="num muted">${ago(a.last)}</td></tr>`).join("") : `<tr><td class="empty">No staff actions this week.</td></tr>`;
+    const sp = d.site.spotlight;
+    if (document.activeElement !== $("spName") && document.activeElement !== $("spText")) { $("spName").value = sp ? sp.username : ""; $("spText").value = sp ? sp.text : ""; }
+    $("spNow").textContent = sp ? `Showing now: 🌟 ${sp.username}` : "Nothing in the spotlight.";
     $("staff").innerHTML = d.staff.map(s => `<tr><td><a class="u" data-manage="${esc(s.username)}" href="#">${esc(s.username)}</a>${rolePill(s)}</td></tr>`).join("") || `<tr><td class="empty">No staff yet.</td></tr>`;
     $("lockCard").classList.toggle("on", !!(d.site.down && !d.site.signups));
     drawSite(d.site); drawLog(); drawCaps(d.site);
     $("repN").hidden = !d.counts.reports; $("repN").textContent = d.counts.reports;
     const c = d.counts;
     $("tiles").innerHTML = [["Players", c.players], ["New this week", c.week], ["New today", c.today], ["Open reports", c.reports], ["Checked emails", c.emails],
-      ["Banned", c.banned], ["Leaderboard scores", c.scores], ["Signed in now", c.sessions]]
+      ["Banned", c.banned], ["Leaderboard scores", c.scores], ["🟢 Online now", c.online]]
       .map(([k, v]) => `<div class="tile"><b>${fmt(v)}</b><span>${k}</span></div>`).join("");
     const days = []; for (let i = 13; i >= 0; i--) { const k = new Date(Date.now() - i * 86400_000).toISOString().slice(0, 10); days.push([k, (d.days.find(x => x.d === k) || {}).n || 0]); }
     const max = Math.max(1, ...days.map(x => x[1]));
@@ -346,9 +366,9 @@
   async function loadPlayers() {
     const d = await api(`/api/admin/users?q=${encodeURIComponent(ui.q)}&filter=${ui.filter}&page=${ui.page}`);
     $("ptotal").textContent = `${fmt(d.total)} found`;
-    $("players").innerHTML = d.users.length ? `<tr><th>Player</th><th class="hide-sm">Joined</th><th class="hide-sm">Email</th><th class="num">Scores</th><th class="num hide-sm">Badges</th><th></th></tr>` + d.users.map(u => `
+    $("players").innerHTML = d.users.length ? `<tr><th>Player</th><th class="hide-sm">Last seen</th><th class="hide-sm">Joined</th><th class="hide-sm">Email</th><th class="num">Scores</th><th class="num hide-sm">Badges</th><th></th></tr>` + d.users.map(u => `
       <tr><td><a class="u" href="/profile.html?u=${encodeURIComponent(u.username)}" target="_blank">${esc(u.username)}</a>${rolePill(u)}${u.banned ? `<span class="pill ban">banned</span>` : ""}</td>
-        <td class="muted hide-sm">${when(u.since)}</td>
+        <td class="muted hide-sm">${seen(u.lastSeen)}</td><td class="muted hide-sm">${when(u.since)}</td>
         <td class="hide-sm">${u.email ? `${esc(u.email)} ${u.emailVerified ? `<span class="pill ok">✓</span>` : `<span class="muted">(unchecked)</span>`}` : `<span class="muted">—</span>`}</td>
         <td class="num">${u.scores}</td><td class="num hide-sm">${u.badges}</td>
         <td class="num"><button class="btn" data-manage="${esc(u.username)}">Manage</button></td></tr>`).join("")
@@ -366,8 +386,9 @@
     $("sheet").dataset.user = u.username;
     $("sheet").innerHTML = `
       <h3><span>${esc(u.username)}${rolePill(u)}${u.banned ? `<span class="pill ban">banned</span>` : ""}</span><button class="btn" data-close>✕</button></h3>
-      <div class="meta">Joined ${when(u.since)} · ${u.email ? `Email ${esc(u.email)} ${u.emailVerified ? "(checked)" : "(not checked)"}` : "No email"} · ${u.badges.length} badges<br>
+      <div class="meta">Last seen ${seen(u.lastSeen)} · Joined ${when(u.since)}${u.warnings ? ` · <b style="color:#fcd34d">⚠️ ${u.warnings} warning${u.warnings > 1 ? "s" : ""}</b>` : ""} · ${u.email ? `Email ${esc(u.email)} ${u.emailVerified ? "(checked)" : "(not checked)"}` : "No email"} · ${u.badges.length} badges<br>
         <a href="/profile.html?u=${encodeURIComponent(u.username)}" target="_blank" style="color:var(--accent2)">View public profile ↗</a></div>
+      ${u.banned ? `<div class="banbox">⛔ Banned ${u.banUntil ? `until ${new Date(u.banUntil).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "forever"}${u.banReason ? `: “${esc(u.banReason)}”` : ""}</div>` : ""}
 
       <div class="sub">Scores</div>
       <table>${d.scores.length ? d.scores.map(s =>
@@ -394,13 +415,22 @@
       ${d.reports.length ? `<div class="sub">Reports about this player (${d.reports.length})</div>` + d.reports.map(r =>
         `<div class="muted" style="font-size:.82rem;margin-bottom:6px">${r.status === "open" ? "🔴" : "⚪"} ${esc(REASONS[r.reason] || r.reason)} by ${esc(r.reporter || "deleted")} · ${ago(r.at)}${r.details ? `: “${esc(r.details)}”` : ""}</div>`).join("") : ""}
 
-      ${!above ? `<p class="meta" style="margin-top:16px">${self ? "This is you. You can't ban, rename or delete yourself here." : u.role === "owner" ? "👑 The owner can't be banned, renamed or deleted." : "Only someone above their role can ban, rename or delete them."}</p>` : `<div class="sub">Actions</div><div class="actions">
+      ${!above ? `<p class="meta" style="margin-top:16px">${self ? "This is you. You can't ban, rename or delete yourself here." : u.role === "owner" ? "👑 The owner can't be banned, renamed or deleted." : "Only someone above their role can ban, rename or delete them."}</p>` : `${u.banned ? "" : `<div class="sub">Warn</div>
+      <form class="inline" id="warnF"><input name="reason" maxlength="300" placeholder="Why? They'll see this, e.g. Please change your name" required><button class="btn">⚠️ Warn</button></form>
+      <div class="sub">Ban</div>
+      <form class="inline" id="banF"><select name="hours"><option value="1">1 hour</option><option value="24" selected>1 day</option><option value="168">1 week</option><option value="720">30 days</option><option value="0">Forever</option></select>
+        <input name="reason" maxlength="300" placeholder="Reason (they see this when they try to sign in)"><button class="btn red">⛔ Ban</button></form>`}
+      <div class="sub">Actions</div><div class="actions">
         <button class="btn" data-do="signout">Sign out everywhere</button>
         <button class="btn" data-do="rename">Rename</button>
         <button class="btn" data-do="clear-badges">Clear badges</button>
         <button class="btn red" data-do="remove-all">Remove all scores</button>
-        <button class="btn red" data-do="${u.banned ? "unban" : "ban"}">${u.banned ? "Unban" : "Ban"}</button>
+        ${u.banned ? `<button class="btn red" data-do="unban">Unban</button>` : ""}
         ${ui.lvl >= 2 ? `<button class="btn red" data-do="delete">Delete account</button>` : ""}</div>`}`;
+    if ($("warnF")) $("warnF").onsubmit = async e => { e.preventDefault(); if (await act("warn", { username: u.username, reason: e.target.reason.value }, "⚠️ Warning sent")) manage(u.username); };
+    if ($("banF")) $("banF").onsubmit = async e => { e.preventDefault(); const f = e.target, label = f.hours.selectedOptions[0].text.toLowerCase();
+      if (!confirm(`Ban ${u.username} for ${label}? They'll be signed out and disappear from leaderboards${+f.hours.value ? " until it ends" : ""}.`)) return;
+      if (await act("ban", { username: u.username, hours: +f.hours.value, reason: f.reason.value }, `⛔ Banned ${u.username} (${label})`)) { refreshTab(); manage(u.username); } };
     if ($("setScore")) $("setScore").onsubmit = async e => { e.preventDefault(); const f = e.target;
       if (!confirm(`Set ${u.username}'s ${gname(f.game.value)} score to ${fmt(f.score.value)}?`)) return;
       if (await act("set-score", { username: u.username, game: f.game.value, score: Number(f.score.value) })) manage(u.username); };
@@ -570,6 +600,8 @@
       const r = await act("lockdown", { on: true }, false); if (r) { toast(`🚨 Locked down. Signed out ${r.signedOut} sessions.`); loadOverview(); }
     };
     $("lockOff").onclick = async () => { if (await act("lockdown", { on: false }, "🟢 Lockdown lifted. nyxar is back.")) loadOverview(); };
+    $("spForm").onsubmit = async e => { e.preventDefault(); if (await act("spotlight", { username: $("spName").value.trim(), text: $("spText").value }, `🌟 ${$("spName").value.trim()} is in the spotlight`)) loadOverview(); };
+    $("spClear").onclick = async () => { if (await act("spotlight", {}, "Spotlight cleared")) { $("spName").value = ""; $("spText").value = ""; loadOverview(); } };
     $("unlockAll").onclick = () => { if (confirm(`Unlock all ${ACHIEVEMENTS.length} achievements for your account?`)) { unlockAll(); toast("🏅 All achievements unlocked!"); } };
   }
 
@@ -606,7 +638,6 @@
       if (a === "rename") { const n = prompt(`New username for ${name}:`, name); if (!n || n === name) return; if (await act("rename", { username: name, newName: n })) { refreshTab(); manage(n); } return; }
       if (a === "remove-all") { if (!confirm(`Remove ALL of ${name}'s leaderboard scores?`)) return; ok = await act("remove-score", { username: name, game: "*" }); }
       else if (a === "delete") { if (prompt(`This permanently deletes ${name} and all their scores.\n\nType the username to confirm:`) !== name) return toast("Not deleted"); if (await act("delete", { username: name })) { $("modal").classList.remove("open"); refreshTab(); } return; }
-      else if (a === "ban") { if (!confirm(`Ban ${name}? They'll be signed out, can't sign in, and disappear from leaderboards.`)) return; ok = await act("ban", { username: name }); }
       else ok = await act(a, { username: name });
       if (ok) { refreshTab(); manage(name); }
     }

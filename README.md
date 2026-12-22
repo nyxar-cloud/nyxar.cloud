@@ -116,6 +116,9 @@ When you release an update, bump `VERSION` in `public/sw.js` and `NEWS_VERSION` 
   sign-ups closed + everyone signed out), sign everyone out, backup download, unlock all achievements.
 Staff can only act on people below their role, and nobody can touch the owner. Staff show a role tag on
 profiles and leaderboards; the owner's name has a rainbow glow.
+Staff tools: warnings (the player gets a message and the count shows in the panel), bans for 1 hour, 1 day,
+1 week, 30 days or forever with a reason the player sees when signing in (timed bans end by themselves),
+last seen and who's online now. The owner also gets a home page **Player spotlight** and a staff activity table.
 
 `/admin.html` is the admin panel: stats, player search, ban/unban, sign out, rename, remove scores,
 clear badges, delete accounts, leaderboard moderation and an activity log. An account is an admin when its
